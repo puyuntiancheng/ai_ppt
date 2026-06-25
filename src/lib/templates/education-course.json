@@ -1,0 +1,36 @@
+{
+  "id": "education-course",
+  "name": "教育课件",
+  "category": "education",
+  "theme": {
+    "id": "education-course",
+    "name": "教育课件",
+    "fontFamily": "Microsoft YaHei",
+    "fallbackFonts": ["Arial", "sans-serif"],
+    "titleColor": "#1f2937",
+    "bodyColor": "#374151",
+    "primaryColor": "#16a34a",
+    "backgroundColor": "#ffffff"
+  },
+  "layouts": {
+    "cover": { "slots": [{ "role": "title", "x": 1, "y": 2.3, "w": 11, "h": 1, "fontSize": 36, "align": "center" }] },
+    "title-body": {
+      "slots": [
+        { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.8, "fontSize": 30, "align": "left" },
+        { "role": "body", "x": 1, "y": 1.7, "w": 11, "h": 4.9, "fontSize": 20, "align": "left" }
+      ]
+    },
+    "two-column": {
+      "slots": [
+        { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.8, "fontSize": 30, "align": "left" },
+        { "role": "body", "x": 1, "y": 1.7, "w": 5.1, "h": 4.7, "fontSize": 19, "align": "left" },
+        { "role": "body", "x": 7, "y": 1.7, "w": 5.1, "h": 4.7, "fontSize": 19, "align": "left" }
+      ]
+    },
+    "image-text": { "slots": [{ "role": "image", "x": 0.9, "y": 1.5, "w": 5.5, "h": 4.8 }, { "role": "body", "x": 7, "y": 1.7, "w": 5, "h": 4.7, "fontSize": 19, "align": "left" }] },
+    "section": { "slots": [{ "role": "title", "x": 1.2, "y": 2.9, "w": 10.8, "h": 1, "fontSize": 34, "align": "center" }] },
+    "quote": { "slots": [{ "role": "body", "x": 1.4, "y": 2, "w": 10.5, "h": 2.5, "fontSize": 28, "align": "center" }] },
+    "summary": { "slots": [{ "role": "body", "x": 1, "y": 1.2, "w": 11.2, "h": 5.3, "fontSize": 22, "align": "left" }] },
+    "blank": { "slots": [] }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "id": "business-report",
+  "name": "商务汇报",
+  "category": "business",
+  "theme": {
+    "id": "business-report",
+    "name": "商务汇报",
+    "fontFamily": "Microsoft YaHei",
+    "fallbackFonts": ["Arial", "sans-serif"],
+    "titleColor": "#0f172a",
+    "bodyColor": "#334155",
+    "primaryColor": "#2563eb",
+    "backgroundColor": "#ffffff"
+  },
+  "layouts": {
+    "cover": {
+      "slots": [
+        { "role": "title", "x": 0.8, "y": 2.1, "w": 8.5, "h": 1, "fontSize": 34, "align": "left" },
+        { "role": "subtitle", "x": 0.85, "y": 3.25, "w": 7.5, "h": 0.6, "fontSize": 18, "align": "left" }
+      ]
+    },
+    "title-body": {
+      "slots": [
+        { "role": "title", "x": 0.7, "y": 0.45, "w": 11.8, "h": 0.7, "fontSize": 28, "align": "left" },
+        { "role": "body", "x": 0.9, "y": 1.45, "w": 7.2, "h": 5.3, "fontSize": 18, "align": "left" },
+        { "role": "chart", "x": 8.55, "y": 1.65, "w": 3.6, "h": 4.7 }
+      ]
+    },
+    "two-column": {
+      "slots": [
+        { "role": "title", "x": 0.7, "y": 0.45, "w": 11.8, "h": 0.7, "fontSize": 28, "align": "left" },
+        { "role": "body", "x": 0.9, "y": 1.55, "w": 5.3, "h": 4.8, "fontSize": 17, "align": "left" },
+        { "role": "body", "x": 6.8, "y": 1.55, "w": 5.3, "h": 4.8, "fontSize": 17, "align": "left" }
+      ]
+    },
+    "image-text": {
+      "slots": [
+        { "role": "title", "x": 0.7, "y": 0.45, "w": 11.8, "h": 0.7, "fontSize": 28, "align": "left" },
+        { "role": "image", "x": 0.9, "y": 1.45, "w": 5.3, "h": 4.9 },
+        { "role": "body", "x": 6.8, "y": 1.55, "w": 5.3, "h": 4.8, "fontSize": 17, "align": "left" }
+      ]
+    },
+    "section": { "slots": [{ "role": "title", "x": 1.2, "y": 2.8, "w": 10.8, "h": 1, "fontSize": 32, "align": "center" }] },
+    "quote": { "slots": [{ "role": "body", "x": 1.4, "y": 2, "w": 10.5, "h": 2.5, "fontSize": 26, "align": "center" }] },
+    "summary": { "slots": [{ "role": "body", "x": 1, "y": 1.2, "w": 11.2, "h": 5.3, "fontSize": 20, "align": "left" }] },
+    "blank": { "slots": [] }
+  }
+}
