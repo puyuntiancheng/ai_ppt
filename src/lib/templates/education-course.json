@@ -1,4 +1,4 @@
-{
+﻿{
   "id": "education-course",
   "name": "教育课件",
   "category": "education",
@@ -13,24 +13,70 @@
     "backgroundColor": "#ffffff"
   },
   "layouts": {
-    "cover": { "slots": [{ "role": "title", "x": 1, "y": 2.3, "w": 11, "h": 1, "fontSize": 36, "align": "center" }] },
-    "title-body": {
+    "cover": {
+      "background": { "type": "solid", "color": "#ffffff" },
       "slots": [
-        { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.8, "fontSize": 30, "align": "left" },
-        { "role": "body", "x": 1, "y": 1.7, "w": 11, "h": 4.9, "fontSize": 20, "align": "left" }
+        { "role": "decoration", "x": 0, "y": 7.32, "w": 13.333, "h": 0.18, "decoration": { "shape": "rect", "fill": "#16a34a" } },
+        { "role": "decoration", "x": 0, "y": 5.6, "w": 1.8, "h": 1.72, "decoration": { "shape": "roundRect", "fill": "#16a34a", "radius": 0, "opacity": 0.08 } },
+        { "role": "title", "x": 1, "y": 2.3, "w": 11, "h": 1.15, "fontSize": 36, "align": "center" },
+        { "role": "subtitle", "x": 1, "y": 3.65, "w": 11, "h": 0.55, "fontSize": 17, "align": "center" }
+      ]
+    },
+    "section": {
+      "background": { "type": "solid", "color": "#f0fdf4" },
+      "slots": [
+        { "role": "decoration", "x": 2.8, "y": 2.55, "w": 7.733, "h": 0.022, "decoration": { "shape": "rect", "fill": "#16a34a" } },
+        { "role": "decoration", "x": 2.8, "y": 4.2, "w": 7.733, "h": 0.022, "decoration": { "shape": "rect", "fill": "#16a34a" } },
+        { "role": "decoration", "x": 6.4, "y": 6.3, "w": 0.6, "h": 0.6, "decoration": { "shape": "ellipse", "fill": "#16a34a", "opacity": 0.06 } },
+        { "role": "title", "x": 1.2, "y": 2.85, "w": 10.933, "h": 1.1, "fontSize": 34, "align": "center" }
+      ]
+    },
+    "title-body": {
+      "background": { "type": "solid", "color": "#ffffff" },
+      "slots": [
+        { "role": "decoration", "x": 0, "y": 0, "w": 13.333, "h": 0.07, "decoration": { "shape": "rect", "fill": "#16a34a" } },
+        { "role": "decoration", "x": 0, "y": 7.38, "w": 13.333, "h": 0.03, "decoration": { "shape": "rect", "fill": "#dcfce7" } },
+        { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.75, "fontSize": 30, "align": "left" },
+        { "role": "subtitle", "x": 0.8, "y": 1.25, "w": 8, "h": 0.4, "fontSize": 15, "align": "left" },
+        { "role": "body", "x": 1, "y": 1.85, "w": 11, "h": 4.9, "fontSize": 20, "align": "left" }
       ]
     },
     "two-column": {
+      "background": { "type": "solid", "color": "#ffffff" },
       "slots": [
-        { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.8, "fontSize": 30, "align": "left" },
-        { "role": "body", "x": 1, "y": 1.7, "w": 5.1, "h": 4.7, "fontSize": 19, "align": "left" },
-        { "role": "body", "x": 7, "y": 1.7, "w": 5.1, "h": 4.7, "fontSize": 19, "align": "left" }
+        { "role": "decoration", "x": 0, "y": 0, "w": 13.333, "h": 0.065, "decoration": { "shape": "rect", "fill": "#16a34a" } },
+        { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.7, "fontSize": 30, "align": "left" },
+        { "role": "subtitle", "x": 0.8, "y": 1.2, "w": 8, "h": 0.4, "fontSize": 15, "align": "left" },
+        { "role": "body", "x": 1, "y": 1.8, "w": 5.2, "h": 4.9, "fontSize": 19, "align": "left" },
+        { "role": "body", "x": 7, "y": 1.8, "w": 5.2, "h": 4.9, "fontSize": 19, "align": "left" }
       ]
     },
-    "image-text": { "slots": [{ "role": "image", "x": 0.9, "y": 1.5, "w": 5.5, "h": 4.8 }, { "role": "body", "x": 7, "y": 1.7, "w": 5, "h": 4.7, "fontSize": 19, "align": "left" }] },
-    "section": { "slots": [{ "role": "title", "x": 1.2, "y": 2.9, "w": 10.8, "h": 1, "fontSize": 34, "align": "center" }] },
-    "quote": { "slots": [{ "role": "body", "x": 1.4, "y": 2, "w": 10.5, "h": 2.5, "fontSize": 28, "align": "center" }] },
-    "summary": { "slots": [{ "role": "body", "x": 1, "y": 1.2, "w": 11.2, "h": 5.3, "fontSize": 22, "align": "left" }] },
-    "blank": { "slots": [] }
+    "image-text": {
+      "background": { "type": "solid", "color": "#ffffff" },
+      "slots": [
+        { "role": "decoration", "x": 0, "y": 0, "w": 13.333, "h": 0.065, "decoration": { "shape": "rect", "fill": "#16a34a" } },
+        { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.7, "fontSize": 30, "align": "left" },
+        { "role": "subtitle", "x": 0.8, "y": 1.2, "w": 8, "h": 0.4, "fontSize": 15, "align": "left" },
+        { "role": "image", "x": 0.9, "y": 1.75, "w": 5.8, "h": 5.1 },
+        { "role": "body", "x": 7.1, "y": 1.85, "w": 5.2, "h": 5, "fontSize": 19, "align": "left" }
+      ]
+    },
+    "quote": {
+      "background": { "type": "solid", "color": "#f0fdf4" },
+      "slots": [
+        { "role": "decoration", "x": 0.8, "y": 1.85, "w": 0.07, "h": 3.2, "decoration": { "shape": "roundRect", "fill": "#16a34a", "radius": 0.035 } },
+        { "role": "decoration", "x": 0.8, "y": 1.45, "w": 3.5, "h": 0.018, "decoration": { "shape": "rect", "fill": "#86efac" } },
+        { "role": "body", "x": 1.4, "y": 2, "w": 10.5, "h": 3.2, "fontSize": 26, "align": "left" }
+      ]
+    },
+    "summary": {
+      "background": { "type": "solid", "color": "#ffffff" },
+      "slots": [
+        { "role": "decoration", "x": 0, "y": 0, "w": 13.333, "h": 0.07, "decoration": { "shape": "rect", "fill": "#16a34a" } },
+        { "role": "decoration", "x": 0, "y": 7.35, "w": 13.333, "h": 0.04, "decoration": { "shape": "rect", "fill": "#dcfce7" } },
+        { "role": "body", "x": 1, "y": 0.55, "w": 11.2, "h": 6.5, "fontSize": 22, "align": "left" }
+      ]
+    },
+    "blank": { "background": { "type": "solid", "color": "#ffffff" }, "slots": [] }
   }
 }

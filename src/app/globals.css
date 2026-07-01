@@ -283,34 +283,31 @@ button {
 }
 
 .editor-slide-list {
-  padding: 14px;
+  padding: 10px 10px;
+  overflow-y: auto;
 }
 
-.editor-slide-list .button {
-  white-space: nowrap;
-}
 
-.editor-slide-row {
-  align-items: stretch;
-  padding: 3px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: #f8fafc;
-}
 
-.slide-thumb-button {
-  min-width: 0;
-  justify-content: flex-start;
+.slide-thumb {
+  position: relative;
   background: #ffffff;
-  font-variant-numeric: tabular-nums;
+  transition: transform 0.15s, box-shadow 0.15s;
 }
 
-.icon-button {
-  width: 36px;
-  min-width: 36px;
-  padding: 0;
-  text-align: center;
+.slide-thumb:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
 }
+
+.slide-thumb-active:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 12px rgba(37,99,235,0.15);
+}
+
+
+
+
 
 .editor-canvas {
   display: grid;

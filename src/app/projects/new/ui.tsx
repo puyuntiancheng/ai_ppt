@@ -147,7 +147,7 @@ export function NewProjectClient() {
 }
 
 async function waitForJob(jobId: string) {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
+  for (let attempt = 0; attempt < 360; attempt += 1) {
     const response = await fetch(`/api/jobs/${jobId}`);
     const payload = await response.json();
 

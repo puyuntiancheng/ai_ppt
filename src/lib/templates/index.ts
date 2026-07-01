@@ -1,17 +1,27 @@
 import { z } from 'zod';
-import { backgroundSchema, slideLayoutSchema, themeSchema } from '@/lib/deck/schema';
+import { backgroundSchema, hexColorSchema, slideLayoutSchema, themeSchema } from '@/lib/deck/schema';
 import businessReport from './business-report.json';
 import educationCourse from './education-course.json';
 import productProposal from './product-proposal.json';
 
 export const layoutSlotSchema = z.object({
-  role: z.enum(['title', 'subtitle', 'body', 'image', 'chart', 'footer']),
+  role: z.enum(['title', 'subtitle', 'body', 'image', 'chart', 'footer', 'decoration']),
   x: z.number(),
   y: z.number(),
   w: z.number().positive(),
   h: z.number().positive(),
   fontSize: z.number().positive().optional(),
-  align: z.enum(['left', 'center', 'right']).optional()
+  align: z.enum(['left', 'center', 'right']).optional(),
+  decoration: z
+    .object({
+      shape: z.enum(['rect', 'roundRect', 'ellipse', 'line']),
+      fill: hexColorSchema.optional(),
+      stroke: hexColorSchema.optional(),
+      strokeWidth: z.number().min(0).optional(),
+      radius: z.number().min(0).optional(),
+      opacity: z.number().min(0).max(1).optional()
+    })
+    .optional()
 });
 
 export const layoutDefinitionSchema = z.object({
@@ -46,3 +56,7 @@ export function getTemplateById(templateId: string) {
 
   return template;
 }
+export function findTemplateByDeckTheme(themeId: string) {
+  return builtinTemplates.find((t) => t.theme.id === themeId) ?? builtinTemplates[0];
+}
+

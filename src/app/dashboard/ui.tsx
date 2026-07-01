@@ -179,7 +179,7 @@ export function DashboardClient() {
 }
 
 async function waitForJob(jobId: string) {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
+  for (let attempt = 0; attempt < 360; attempt += 1) {
     const response = await fetch(`/api/jobs/${jobId}`);
     const payload = await response.json();
     const job = payload.job;

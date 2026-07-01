@@ -635,64 +635,18 @@ export function EditorClient({
             </div>
           </div>
           {deck?.slides.map((slide) => (
-            <div
-              key={slide.id}
-              className="editor-slide-row"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 36px 36px',
-                gap: 6,
-                borderColor: slide.id === activeSlide?.id ? '#2563eb' : undefined,
-                textAlign: 'left'
-              }}
-            >
-              <button
-                className="button slide-thumb-button"
-                data-testid="slide-thumbnail"
-                type="button"
-                onClick={() => {
-                  setActiveSlideId(slide.id);
-                  setSelectedElementId(
-                    slide.elements.find((element) => element.type === 'text')?.id ?? null
-                  );
-                }}
-                style={{
-                  borderColor: slide.id === activeSlide?.id ? '#2563eb' : undefined,
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textAlign: 'left',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                {slide.index + 1}. {slide.title ?? '未命名'}
-              </button>
-              <button
-                aria-label="上移页面"
-                className="button icon-button"
-                disabled={slide.index === 0}
-                onClick={() => {
-                  setActiveSlideId(slide.id);
-                  moveSlide(slide.id, 'up');
-                }}
-                type="button"
-              >
-                ↑
-              </button>
-              <button
-                aria-label="下移页面"
-                className="button icon-button"
-                disabled={deck ? slide.index === deck.slides.length - 1 : true}
-                onClick={() => {
-                  setActiveSlideId(slide.id);
-                  moveSlide(slide.id, 'down');
-                }}
-                type="button"
-              >
-                ↓
-              </button>
-            </div>
-          ))}
+                <SlideThumbnail
+                  key={slide.id}
+                  slide={slide}
+                  isActive={slide.id === activeSlide?.id}
+                  onClick={() => {
+                    setActiveSlideId(slide.id);
+                    setSelectedElementId(
+                      slide.elements.find((element) => element.type === 'text')?.id ?? null
+                    );
+                  }}
+                />
+              ))}
         </aside>
 
         <section className="editor-canvas">
@@ -827,6 +781,113 @@ function clearFailedDraftBestEffort(userId: string, deckId: string) {
   } catch {
     // Ignore storage failures; a stale cache should not block successful saves.
   }
+}
+
+
+function SlideThumbnail({ slide, isActive, onClick }: { slide: Slide; isActive: boolean; onClick: () => void }) {
+  const sw = 266.66, sh = 150;
+  const scaleX = (x: number) => (x / 13.333) * sw;
+  const scaleY = (y: number) => (y / 7.5) * sh;
+  const scaleW = (w: number) => (w / 13.333) * sw;
+  const scaleH = (h: number) => (h / 7.5) * sh;
+
+  return (
+    <button
+      className={"slide-thumb" + (isActive ? " slide-thumb-active" : "")}
+      data-testid="slide-thumbnail"
+      type="button"
+      onClick={onClick}
+      style={{
+        display: "block",
+        width: "100%",
+        padding: 0,
+        border: isActive ? "2px solid #2563eb" : "2px solid #e5e7eb",
+        borderRadius: 6,
+        overflow: "hidden",
+        cursor: "pointer",
+        background: "#fff",
+        transition: "border-color 0.15s",
+        marginBottom: 8
+      }}
+    >
+      <svg
+        viewBox={"0 0 " + sw + " " + sh}
+        width="100%"
+        style={{ display: "block" }}
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <rect width={sw} height={sh} fill={slide.background.type === "solid" ? slide.background.color : "#f9fafb"} />
+        {slide.elements.map((el) => {
+          if (el.type === "text") {
+            const fontSize = Math.max(2, el.fontSize * 0.115);
+            const textColor = el.color;
+            const lines = Math.max(1, Math.round(el.h / (el.fontSize * 1.4)));
+            const lineH = Math.max(1.5, scaleH(el.h) / lines);
+            const bars = [];
+            for (let i = 0; i < lines; i++) {
+              const barW = i === 0 ? scaleW(el.w) : scaleW(el.w) * (0.6 + Math.random() * 0.35);
+              bars.push(
+                <rect
+                  key={i}
+                  x={scaleX(el.x)}
+                  y={scaleY(el.y) + i * lineH + 0.5}
+                  width={Math.max(1, barW)}
+                  height={Math.max(1, lineH * 0.55)}
+                  rx={1}
+                  fill={textColor}
+                  opacity={el.opacity ?? 1}
+                />
+              );
+            }
+            return <g key={el.id}>{bars}</g>;
+          }
+          if (el.type === "shape") {
+            const shapeFill = el.fill ?? "transparent";
+            const shapeStroke = el.stroke ?? "none";
+            const rx = el.shape === "roundRect" ? 3 : el.shape === "ellipse" ? undefined : 0;
+            return el.shape === "ellipse" ? (
+              <ellipse
+                key={el.id}
+                cx={scaleX(el.x) + scaleW(el.w) / 2}
+                cy={scaleY(el.y) + scaleH(el.h) / 2}
+                rx={scaleW(el.w) / 2}
+                ry={scaleH(el.h) / 2}
+                fill={shapeFill}
+                stroke={shapeStroke}
+                strokeWidth={Math.max(0.5, (el.strokeWidth ?? 0) * 0.115)}
+                opacity={el.opacity ?? 1}
+              />
+            ) : (
+              <rect
+                key={el.id}
+                x={scaleX(el.x)}
+                y={scaleY(el.y)}
+                width={scaleW(el.w)}
+                height={scaleH(el.h)}
+                rx={rx}
+                fill={shapeFill}
+                stroke={shapeStroke}
+                strokeWidth={Math.max(0.5, (el.strokeWidth ?? 0) * 0.115)}
+                opacity={el.opacity ?? 1}
+              />
+            );
+          }
+          return null;
+        })}
+      </svg>
+      <div style={{
+        fontSize: 11,
+        color: isActive ? "#2563eb" : "#6b7280",
+        padding: "3px 6px",
+        textAlign: "center",
+        borderTop: "1px solid #f3f4f6",
+        background: isActive ? "#eff6ff" : "#fafafa",
+        fontWeight: isActive ? 600 : 400
+      }}>
+        {slide.index + 1}
+      </div>
+    </button>
+  );
 }
 
 function SlidePreview({

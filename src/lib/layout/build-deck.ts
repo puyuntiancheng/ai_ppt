@@ -1,15 +1,15 @@
-import {
+﻿import {
   SLIDE_HEIGHT_IN,
   SLIDE_WIDTH_IN,
   deckSchema,
   type Deck,
   type DeckElement,
   type SlideLayout
-} from '@/lib/deck/schema';
-import { createId, reindexSlides } from '@/lib/deck/utils';
-import type { SlideContent } from '@/lib/ai/schemas';
-import type { DeckTemplate, LayoutSlot } from '@/lib/templates';
-import { fitText } from './text-fit';
+} from "@/lib/deck/schema";
+import { createId, reindexSlides } from "@/lib/deck/utils";
+import type { SlideContent } from "@/lib/ai/schemas";
+import type { DeckTemplate, LayoutSlot } from "@/lib/templates";
+import { fitText } from "./text-fit";
 
 export type BuildDeckInput = {
   projectId: string;
@@ -20,7 +20,7 @@ export type BuildDeckInput = {
 
 export type LayoutWarning = {
   slideIndex: number;
-  code: 'TEXT_OVERFLOW' | 'IMAGE_MISSING' | 'CHART_PLACEHOLDER_CREATED';
+  code: "TEXT_OVERFLOW" | "IMAGE_MISSING" | "CHART_PLACEHOLDER_CREATED";
   message: string;
 };
 
@@ -36,16 +36,23 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
   const slides = input.slides.map((content, slideIndex) => {
     const layout = selectLayout(content.layoutHint);
     const layoutDefinition =
-      input.template.layouts[layout] ?? input.template.layouts['title-body'];
+      input.template.layouts[layout] ?? input.template.layouts["title-body"];
 
     if (!layoutDefinition) {
       throw new Error(`Template ${input.template.id} is missing layout ${layout}`);
     }
     const slots = layoutDefinition.slots;
     const elements: DeckElement[] = [];
+
+    // Render decoration slots first (zIndex: 0, behind all content)
+    const decoSlots = slots.filter((slot) => slot.role === "decoration");
+    decoSlots.forEach((slot) => {
+      elements.push(renderDecoration(slot, input.template.theme.primaryColor));
+    });
+
     let zIndex = 1;
 
-    const titleSlot = findSlot(slots, 'title');
+    const titleSlot = findSlot(slots, "title");
     if (titleSlot) {
       elements.push(
         makeTextElement({
@@ -53,7 +60,7 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
           text: content.title,
           color: input.template.theme.titleColor,
           fontFamily: input.template.theme.fontFamily,
-          role: 'title',
+          role: "title",
           zIndex: zIndex++,
           bold: true,
           maxChars: 40,
@@ -62,28 +69,47 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
       );
     }
 
-    const bodySlots = slots.filter((slot) => slot.role === 'body');
-    const bodyText = content.bodyPoints.slice(0, 5).join('\n');
+    // Render subtitle slot
+    if (content.subtitle) {
+      const subtitleSlot = findSlot(slots, "subtitle");
+      if (subtitleSlot) {
+        elements.push(
+          makeTextElement({
+            slot: subtitleSlot,
+            text: content.subtitle,
+            color: input.template.theme.bodyColor,
+            fontFamily: input.template.theme.fontFamily,
+            role: "subtitle",
+            zIndex: zIndex++,
+            maxChars: 100,
+            minFontSize: 14
+          })
+        );
+      }
+    }
+
+    const bodySlots = slots.filter((slot) => slot.role === "body");
+    const bodyText = content.bodyPoints.slice(0, 5).join("\n");
     const bodyChunks = splitBodyPoints(content.bodyPoints, bodySlots.length);
 
     bodySlots.forEach((slot, slotIndex) => {
-      const text = bodyChunks[slotIndex]?.join('\n') ?? bodyText;
+      const text = bodyChunks[slotIndex]?.join("\n") ?? bodyText;
       const element = makeTextElement({
         slot,
         text,
         color: input.template.theme.bodyColor,
         fontFamily: input.template.theme.fontFamily,
-        role: 'body',
+        role: "body",
         zIndex: zIndex++,
         maxChars: 180,
         minFontSize: 14,
         bullet: true
       });
 
-      if (element.text.endsWith('...')) {
+      if (element.text.endsWith("...")) {
         warnings.push({
           slideIndex,
-          code: 'TEXT_OVERFLOW',
+          code: "TEXT_OVERFLOW",
           message: `Slide ${slideIndex + 1} body text was truncated`
         });
       }
@@ -91,19 +117,19 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
       elements.push(element);
     });
 
-    if (content.visualSuggestion?.type === 'chart') {
-      const chartSlot = findSlot(slots, 'chart') ?? findSlot(slots, 'image');
+    if (content.visualSuggestion?.type === "chart") {
+      const chartSlot = findSlot(slots, "chart") ?? findSlot(slots, "image");
 
       if (chartSlot) {
         elements.push({
-          id: createId('el'),
-          type: 'shape',
-          shape: 'roundRect',
+          id: createId("el"),
+          type: "shape",
+          shape: "roundRect",
           x: chartSlot.x,
           y: chartSlot.y,
           w: chartSlot.w,
           h: chartSlot.h,
-          fill: '#e0f2fe',
+          fill: "#e0f2fe",
           stroke: input.template.theme.primaryColor,
           strokeWidth: 1,
           radius: 0.12,
@@ -112,10 +138,10 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
         elements.push(
           makeTextElement({
             slot: chartSlot,
-            text: `图表占位\n${content.visualSuggestion.keywords?.join(' / ') ?? ''}`,
+            text: `图表占位\n${content.visualSuggestion.keywords?.join(" / ") ?? ""}`,
             color: input.template.theme.primaryColor,
             fontFamily: input.template.theme.fontFamily,
-            role: 'caption',
+            role: "caption",
             zIndex: zIndex++,
             maxChars: 80,
             minFontSize: 14
@@ -123,29 +149,29 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
         );
         warnings.push({
           slideIndex,
-          code: 'CHART_PLACEHOLDER_CREATED',
+          code: "CHART_PLACEHOLDER_CREATED",
           message: `Slide ${slideIndex + 1} created a chart placeholder`
         });
       }
     }
 
-    if (content.visualSuggestion?.type === 'image') {
-      const imageSlot = findSlot(slots, 'image');
+    if (content.visualSuggestion?.type === "image") {
+      const imageSlot = findSlot(slots, "image");
 
       if (!imageSlot) {
         warnings.push({
           slideIndex,
-          code: 'IMAGE_MISSING',
+          code: "IMAGE_MISSING",
           message: `Slide ${slideIndex + 1} requested an image but no image slot exists`
         });
       } else {
         elements.push({
-          id: createId('el'),
-          type: 'image',
-          assetId: 'placeholder-image',
-          src: 'placeholder:image',
-          alt: content.visualSuggestion.keywords?.join(' / ') || '图片占位',
-          fit: 'cover',
+          id: createId("el"),
+          type: "image",
+          assetId: "placeholder-image",
+          src: "placeholder:image",
+          alt: content.visualSuggestion.keywords?.join(" / ") || "图片占位",
+          fit: "cover",
           x: imageSlot.x,
           y: imageSlot.y,
           w: imageSlot.w,
@@ -156,14 +182,14 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
     }
 
     return {
-      id: createId('slide'),
+      id: createId("slide"),
       index: slideIndex,
       title: content.title,
       layout,
       background:
         layoutDefinition.background ??
         ({
-          type: 'solid',
+          type: "solid",
           color: input.template.theme.backgroundColor
         } as const),
       elements,
@@ -172,7 +198,7 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
   });
 
   const deck = deckSchema.parse({
-    id: createId('deck'),
+    id: createId("deck"),
     projectId: input.projectId,
     title: input.title,
     revision: 1,
@@ -191,10 +217,10 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
 }
 
 function selectLayout(layout: SlideLayout) {
-  return layout === 'blank' ? 'title-body' : layout;
+  return layout === "blank" ? "title-body" : layout;
 }
 
-function findSlot(slots: LayoutSlot[], role: LayoutSlot['role']) {
+function findSlot(slots: LayoutSlot[], role: LayoutSlot["role"]) {
   return slots.find((slot) => slot.role === role);
 }
 
@@ -209,12 +235,45 @@ function splitBodyPoints(points: string[], columns: number) {
   );
 }
 
+function renderDecoration(slot: LayoutSlot, primaryColor: string): DeckElement {
+  if (!slot.decoration) {
+    return {
+      id: createId("el"),
+      type: "shape",
+      shape: "rect",
+      x: slot.x,
+      y: slot.y,
+      w: slot.w,
+      h: slot.h,
+      fill: primaryColor,
+      zIndex: 0
+    };
+  }
+
+  const deco = slot.decoration!;
+  return {
+    id: createId("el"),
+    type: "shape",
+    shape: deco.shape as 'rect' | 'roundRect' | 'ellipse' | 'line',
+    x: slot.x,
+    y: slot.y,
+    w: slot.w,
+    h: slot.h,
+    fill: deco.fill ?? primaryColor,
+    stroke: deco.stroke,
+    strokeWidth: deco.strokeWidth,
+    radius: deco.radius,
+    opacity: deco.opacity,
+    zIndex: 0
+  };
+}
+
 function makeTextElement(input: {
   slot: LayoutSlot;
   text: string;
   color: string;
   fontFamily: string;
-  role: 'title' | 'subtitle' | 'body' | 'caption' | 'footer';
+  role: "title" | "subtitle" | "body" | "caption" | "footer";
   zIndex: number;
   maxChars: number;
   minFontSize: number;
@@ -229,8 +288,8 @@ function makeTextElement(input: {
   });
 
   return {
-    id: createId('el'),
-    type: 'text' as const,
+    id: createId("el"),
+    type: "text" as const,
     role: input.role,
     text: fitted.text,
     x: input.slot.x,
@@ -241,8 +300,8 @@ function makeTextElement(input: {
     fontFamily: input.fontFamily,
     color: input.color,
     bold: input.bold,
-    align: input.slot.align ?? 'left',
-    verticalAlign: 'top' as const,
+    align: input.slot.align ?? "left",
+    verticalAlign: "top" as const,
     lineHeight: fitted.lineHeight,
     bullet: input.bullet,
     zIndex: input.zIndex

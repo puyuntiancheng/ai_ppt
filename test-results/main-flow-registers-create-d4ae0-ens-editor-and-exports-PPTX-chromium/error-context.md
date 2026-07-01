@@ -12,78 +12,37 @@
 # Error details
 
 ```
-Error: expect(page).toHaveURL(expected) failed
-
-Expected pattern: /\/projects\/.+\/editor\?deckId=/
-Received string:  "http://127.0.0.1:3100/projects/cmqrtpc0f0002cgx4gkc3g32g/outline?jobId=cmqrtpc590004cgx4v9v9wtaf"
-Timeout: 15000ms
-
+Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:3100/projects/new
 Call log:
-  - Expect "toHaveURL" with timeout 15000ms
-    33 × unexpected value "http://127.0.0.1:3100/projects/cmqrtpc0f0002cgx4gkc3g32g/outline?jobId=cmqrtpc590004cgx4v9v9wtaf"
+  - navigating to "http://127.0.0.1:3100/projects/new", waiting until "load"
 
-```
-
-```yaml
-- alert
-- complementary:
-  - strong: AI PPT MVP
-  - link "项目列表":
-    - /url: /dashboard
-  - link "新建项目":
-    - /url: /projects/new
-- main:
-  - heading "确认大纲" [level=1]
-  - paragraph: 检查页面结构后生成可编辑 Deck。
-  - button "生成 Deck"
-  - paragraph: 生成 Deck 中
-  - text: 标题
-  - textbox "标题": AI PPT MVP Demo
-  - text: 第 1 页标题
-  - textbox "第 1 页标题": Market Context
-  - text: 要点
-  - textbox "要点": Market Context key point 1 Market Context key point 2 Market Context key point 3
-  - text: 第 2 页标题
-  - textbox "第 2 页标题": Audience Pain Points
-  - text: 要点
-  - textbox "要点": Audience Pain Points key point 1 Audience Pain Points key point 2 Audience Pain Points key point 3
-  - text: 第 3 页标题
-  - textbox "第 3 页标题": Core Opportunity
-  - text: 要点
-  - textbox "要点": Core Opportunity key point 1 Core Opportunity key point 2 Core Opportunity key point 3
-  - text: 第 4 页标题
-  - textbox "第 4 页标题": Solution Overview
-  - text: 要点
-  - textbox "要点": Solution Overview key point 1 Solution Overview key point 2 Solution Overview key point 3
-  - text: 第 5 页标题
-  - textbox "第 5 页标题": Product Workflow
-  - text: 要点
-  - textbox "要点": Product Workflow key point 1 Product Workflow key point 2 Product Workflow key point 3
-  - text: 第 6 页标题
-  - textbox "第 6 页标题": Content Generation
-  - text: 要点
-  - textbox "要点": Content Generation key point 1 Content Generation key point 2 Content Generation key point 3
-  - text: 第 7 页标题
-  - textbox "第 7 页标题": Editing Experience
-  - text: 要点
-  - textbox "要点": Editing Experience key point 1 Editing Experience key point 2 Editing Experience key point 3
-  - text: 第 8 页标题
-  - textbox "第 8 页标题": Export Quality
-  - text: 要点
-  - textbox "要点": Export Quality key point 1 Export Quality key point 2 Export Quality key point 3
-  - text: 第 9 页标题
-  - textbox "第 9 页标题": Operational Risks
-  - text: 要点
-  - textbox "要点": Operational Risks key point 1 Operational Risks key point 2 Operational Risks key point 3
-  - text: 第 10 页标题
-  - textbox "第 10 页标题": Next Steps
-  - text: 要点
-  - textbox "要点": Next Steps key point 1 Next Steps key point 2 Next Steps key point 3
 ```
 
 # Test source
 
 ```ts
+  41  |     mimeType: 'image/png',
+  42  |     buffer: createPixelPngBuffer()
+  43  |   });
+  44  |   await expect(page.getByTestId('slide-image-preview')).toBeVisible();
+  45  |   await expect(page.getByTestId('save-status')).toContainText('已保存', {
+  46  |     timeout: 8000
+  47  |   });
+  48  |   await page.getByTestId('open-export-page').click();
+  49  |   await expect(page).toHaveURL(/\/projects\/.+\/export\?deckId=/);
+  50  |   await expect(page.getByTestId('export-status')).toContainText('可导出');
+  51  |   await expect(page.getByTestId('export-page-pptx')).toBeEnabled();
+  52  | 
+  53  |   const download = await clickAndDownload(page, 'export-page-pptx');
+  54  | 
+  55  |   expect(await download.failure()).toBeNull();
+  56  |   expect(download.suggestedFilename()).toContain('.pptx');
+  57  |   await expect(page.getByTestId('export-output')).toBeVisible();
+  58  | });
+  59  | 
+  60  | test('uploads TXT context, generates a deck, and exports PDF', async ({ page }) => {
+  61  |   const unique = Date.now();
+  62  | 
   63  |   await registerAndOpenNewProject(page, unique);
   64  |   await page.getByTestId('project-document').setInputFiles({
   65  |     name: 'market-context.txt',
@@ -162,7 +121,8 @@ Call log:
   138 |   const email = `e2e-${unique}-${Math.random().toString(36).slice(2)}@example.com`;
   139 |   const password = 'password-123';
   140 | 
-  141 |   await page.goto('/projects/new');
+> 141 |   await page.goto('/projects/new');
+      |              ^ Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:3100/projects/new
   142 |   await expect(page).toHaveURL(/\/login/);
   143 | 
   144 |   await page.getByTestId('auth-register-tab').click();
@@ -184,8 +144,7 @@ Call log:
   160 | 
   161 | async function generateDeckFromOutline(page) {
   162 |   await page.getByTestId('generate-deck').click();
-> 163 |   await expect(page).toHaveURL(/\/projects\/.+\/editor\?deckId=/);
-      |                      ^ Error: expect(page).toHaveURL(expected) failed
+  163 |   await expect(page).toHaveURL(/\/projects\/.+\/editor\?deckId=/);
   164 | }
   165 | 
   166 | async function clickAndDownload(page, testId) {
