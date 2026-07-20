@@ -6,15 +6,226 @@ import {
   type ImageElement,
   type ShapeElement,
   type Slide,
+  type SlideComment,
   type TextElement
 } from '@/lib/deck/schema';
 import { createId } from '@/lib/deck/utils';
+import type { DeckTemplate, LayoutSlot } from '@/lib/templates';
+
+export function applyDeckTemplate(
+  deck: Deck,
+  template: DeckTemplate,
+  artworkSrc?: string
+): Deck {
+  return {
+    ...deck,
+    theme: template.theme,
+    slides: deck.slides.map((slide) => {
+      const layoutDefinition =
+        template.layouts[slide.layout] ?? template.layouts['title-body'];
+
+      if (!layoutDefinition) {
+        return slide;
+      }
+
+      const slots = layoutDefinition.slots;
+      const slotIndexes = new Map<LayoutSlot['role'], number>();
+      const takeSlot = (role: LayoutSlot['role']) => {
+        const matchingSlots = slots.filter((slot) => slot.role === role);
+        const index = slotIndexes.get(role) ?? 0;
+
+        slotIndexes.set(role, index + 1);
+        return matchingSlots[index];
+      };
+      const contentElements = slide.elements
+        .filter((element) => !isTemplateDecoration(element) && !isTemplateArtwork(element))
+        .map((element) => {
+          if (element.type === 'text') {
+            const slotRole = textRoleToSlotRole(element.role);
+            const slot = slotRole ? takeSlot(slotRole) : undefined;
+            const themedColor =
+              element.role === 'title' || element.role === 'subtitle'
+                ? template.theme.titleColor
+                : template.theme.bodyColor;
+
+            return {
+              ...element,
+              ...(slot ? frameFromSlot(slot) : {}),
+              fontSize: slot?.fontSize ?? element.fontSize,
+              fontFamily: template.theme.fontFamily,
+              color: slot?.color ?? themedColor,
+              bold:
+                slot?.bold ?? (element.role === 'title' ? true : element.bold),
+              align: slot?.align ?? element.align
+            };
+          }
+
+          if (element.type === 'image') {
+            const slot = takeSlot('image');
+            return slot ? { ...element, ...frameFromSlot(slot) } : element;
+          }
+
+          return {
+            ...element,
+            fill:
+              element.fill === deck.theme.primaryColor
+                ? template.theme.primaryColor
+                : element.fill,
+            stroke:
+              element.stroke === deck.theme.primaryColor
+                ? template.theme.primaryColor
+                : element.stroke
+          };
+        });
+      const decorations = slots
+        .filter((slot) => slot.role === 'decoration')
+        .map((slot) => createTemplateDecoration(slot, template.theme.primaryColor));
+      const artworkSlot = slots.find(
+        (slot) => slot.role === 'image' && slot.useArtwork
+      );
+
+      if (
+        artworkSlot &&
+        template.artwork &&
+        !contentElements.some((element) => element.type === 'image')
+      ) {
+        contentElements.push({
+          id: createId('image'),
+          type: 'image',
+          assetId: `template-artwork:${template.id}`,
+          src: artworkSrc ?? template.artwork.path,
+          alt: template.artwork.alt,
+          fit: 'cover',
+          ...frameFromSlot(artworkSlot),
+          zIndex: Math.max(1, ...contentElements.map((element) => element.zIndex)) + 1
+        });
+      }
+
+      return {
+        ...slide,
+        background:
+          layoutDefinition.background ?? {
+            type: 'solid' as const,
+            color: template.theme.backgroundColor
+          },
+        elements: [...decorations, ...contentElements]
+      };
+    })
+  };
+}
+
+function isTemplateDecoration(element: DeckElement) {
+  return element.type === 'shape' && element.zIndex === 0;
+}
+
+function isTemplateArtwork(element: DeckElement) {
+  return element.type === 'image' && element.assetId.startsWith('template-artwork:');
+}
+
+function textRoleToSlotRole(role: TextElement['role']): LayoutSlot['role'] | null {
+  if (role === 'title' || role === 'subtitle' || role === 'body' || role === 'footer') {
+    return role;
+  }
+  if (role === 'caption') {
+    return 'chart';
+  }
+
+  return null;
+}
+
+function frameFromSlot(slot: LayoutSlot) {
+  return {
+    x: slot.x,
+    y: slot.y,
+    w: slot.w,
+    h: slot.h
+  };
+}
+
+function createTemplateDecoration(slot: LayoutSlot, primaryColor: string): ShapeElement {
+  return {
+    id: createId('shape'),
+    type: 'shape',
+    shape: slot.decoration?.shape ?? 'rect',
+    ...frameFromSlot(slot),
+    fill: slot.decoration?.fill ?? primaryColor,
+    stroke: slot.decoration?.stroke,
+    strokeWidth: slot.decoration?.strokeWidth,
+    radius: slot.decoration?.radius,
+    opacity: slot.decoration?.opacity,
+    zIndex: 0
+  };
+}
 
 export function updateSlideTitle(deck: Deck, slideId: string, title: string): Deck {
   return {
     ...deck,
     slides: deck.slides.map((slide) =>
       slide.id === slideId ? { ...slide, title } : slide
+    )
+  };
+}
+
+export function updateSlideNotes(deck: Deck, slideId: string, notes: string): Deck {
+  return {
+    ...deck,
+    slides: deck.slides.map((slide) =>
+      slide.id === slideId ? { ...slide, notes } : slide
+    )
+  };
+}
+
+export function addSlideComment(
+  deck: Deck,
+  slideId: string,
+  input: Pick<SlideComment, 'authorId' | 'authorName' | 'text'> & { createdAt?: string }
+): { deck: Deck; commentId: string | null } {
+  const text = input.text.trim();
+  if (!text) {
+    return { deck, commentId: null };
+  }
+
+  const comment: SlideComment = {
+    id: createId('comment'),
+    authorId: input.authorId,
+    authorName: input.authorName.trim() || '匿名用户',
+    text,
+    createdAt: input.createdAt ?? new Date().toISOString()
+  };
+
+  return {
+    deck: {
+      ...deck,
+      slides: deck.slides.map((slide) =>
+        slide.id === slideId
+          ? { ...slide, comments: [...(slide.comments ?? []), comment] }
+          : slide
+      )
+    },
+    commentId: comment.id
+  };
+}
+
+export function setSlideCommentResolved(
+  deck: Deck,
+  slideId: string,
+  commentId: string,
+  resolved: boolean,
+  resolvedAt = new Date().toISOString()
+): Deck {
+  return updateSlideComment(deck, slideId, commentId, (comment) => ({
+    ...comment,
+    resolvedAt: resolved ? resolvedAt : undefined
+  }));
+}
+
+export function deleteSlideComment(deck: Deck, slideId: string, commentId: string): Deck {
+  return {
+    ...deck,
+    slides: deck.slides.map((slide) =>
+      slide.id === slideId
+        ? { ...slide, comments: (slide.comments ?? []).filter((comment) => comment.id !== commentId) }
+        : slide
     )
   };
 }
@@ -276,6 +487,7 @@ export function duplicateSlide(
     id: createId('slide'),
     index: sourceIndex + 1,
     title: `${source.title ?? '未命名'} 副本`,
+    comments: [],
     elements: source.elements.map((element) => ({
       ...element,
       id: createId(element.type)
@@ -291,6 +503,27 @@ export function duplicateSlide(
       slides: reindexSlides(slides)
     },
     slideId: duplicated.id
+  };
+}
+
+function updateSlideComment(
+  deck: Deck,
+  slideId: string,
+  commentId: string,
+  updater: (comment: SlideComment) => SlideComment
+): Deck {
+  return {
+    ...deck,
+    slides: deck.slides.map((slide) =>
+      slide.id === slideId
+        ? {
+            ...slide,
+            comments: (slide.comments ?? []).map((comment) =>
+              comment.id === commentId ? updater(comment) : comment
+            )
+          }
+        : slide
+    )
   };
 }
 

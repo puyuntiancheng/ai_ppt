@@ -30,7 +30,7 @@ cp .env.example .env
 
 ```text
 DATABASE_URL=postgresql://ppt:ppt@localhost:55432/ppt_pro
-REDIS_URL=redis://localhost:56379
+REDIS_URL=redis://localhost:46379
 NEXTAUTH_URL=http://localhost:3000
 INTERNAL_APP_URL=http://localhost:3000
 RUNTIME_STORE=prisma
@@ -73,7 +73,7 @@ docker compose up -d --build
 |---|---|
 | Next.js App | `http://localhost:3000` |
 | Postgres | `localhost:55432` |
-| Redis | `localhost:56379` |
+| Redis | `localhost:46379` |
 | MinIO S3 API | `http://localhost:59000` |
 | MinIO Console | `http://localhost:59001` |
 

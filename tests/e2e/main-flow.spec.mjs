@@ -1,21 +1,65 @@
 import { expect, test } from '@playwright/test';
 import JSZip from 'jszip';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
 test('registers, creates a deck, opens editor, and exports PPTX', async ({ page }) => {
   const unique = Date.now();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  mkdirSync('artifacts/visual', { recursive: true });
 
   await registerAndOpenNewProject(page, unique);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: 'artifacts/visual/quark-create-mobile.png', fullPage: true });
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await createProject(page, {
     title: `E2E Project ${unique}`,
     topic: 'AI PPT MVP end to end smoke'
   });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: 'artifacts/visual/quark-outline-tablet.png', fullPage: true });
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await generateDeckFromOutline(page);
   await expect(page.getByTestId('slide-stage')).toBeVisible();
   const initialSlideCount = await page.getByTestId('slide-thumbnail').count();
 
   expect(initialSlideCount).toBeGreaterThanOrEqual(8);
   expect(initialSlideCount).toBeLessThanOrEqual(12);
+
+  await page.getByRole('button', { name: '换版式' }).click();
+  await page.locator('#ai-slide-layout').selectOption('summary');
+  await page.getByTestId('generate-slide-ai').click();
+  await expect(page.getByText('当前页已更新')).toBeVisible({ timeout: 15_000 });
+
+  await page.getByTestId('slide-notes-input').fill('强调本页结论，并在数据出现后停顿两秒。');
+  await page.screenshot({ path: 'artifacts/visual/editor-notes-v2.png' });
+  await page.getByTestId('property-tab-comments').click();
+  await page.getByTestId('comment-draft').fill('请补充本页数据来源。');
+  await page.getByTestId('add-comment').click();
+  await expect(page.getByTestId('slide-comment')).toContainText('请补充本页数据来源。');
+  await page.screenshot({ path: 'artifacts/visual/editor-comments-v2.png' });
+  await page.getByRole('button', { name: '标记为已解决' }).click();
+  await expect(page.getByText('没有未解决的批注')).toBeVisible();
+  await page.getByRole('button', { name: '全部 1' }).click();
+  await page.getByRole('button', { name: '恢复批注' }).click();
+  await expect(page.getByTestId('save-status')).toContainText('已保存', { timeout: 8000 });
+
+  await page.reload();
+  await expect(page.getByTestId('slide-stage')).toBeVisible();
+  await expect(page.getByTestId('slide-notes-input')).toHaveValue(
+    '强调本页结论，并在数据出现后停顿两秒。'
+  );
+  await page.getByTestId('property-tab-comments').click();
+  await expect(page.getByTestId('slide-comment')).toContainText('请补充本页数据来源。');
+  await page.getByTestId('property-tab-design').click();
+  await page.getByTestId('editor-template').selectOption('education-course');
+  await expect(page.getByTestId('editor-template')).toHaveValue('education-course');
+  await expect(page.getByTestId('save-status')).toContainText('已保存', { timeout: 8000 });
+  await page.reload();
+  await expect(page.getByTestId('slide-stage')).toBeVisible();
+  await expect(page.getByTestId('editor-template')).toHaveValue('education-course');
+  await page.screenshot({ path: 'artifacts/visual/editor-template-switch.png' });
 
   await page.getByTestId('add-slide').click();
   await expect(page.getByTestId('slide-thumbnail')).toHaveCount(initialSlideCount + 1);
@@ -152,7 +196,7 @@ async function registerAndOpenNewProject(page, unique) {
 async function createProject(page, input) {
   await page.getByTestId('project-title').fill(input.title);
   await page.getByTestId('project-topic').fill(input.topic);
-  await page.getByTestId('project-template').selectOption('business-report');
+  await page.getByTestId('project-template-business-report').check();
   await page.getByTestId('generate-outline').click();
   await expect(page).toHaveURL(/\/projects\/.+\/outline\?jobId=/);
   await expect(page.getByTestId('generate-deck')).toBeEnabled();
@@ -167,6 +211,14 @@ async function clickAndDownload(page, testId) {
   const downloadPromise = page.waitForEvent('download');
   await page.getByTestId(testId).click();
   return downloadPromise;
+}
+
+async function expectNoHorizontalOverflow(page) {
+  const dimensions = await page.evaluate(() => ({
+    viewport: window.innerWidth,
+    document: document.documentElement.scrollWidth
+  }));
+  expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
 }
 
 async function createDocxBuffer(text) {

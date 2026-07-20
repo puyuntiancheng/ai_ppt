@@ -14,9 +14,9 @@ afterEach(async () => {
 
 describe('BullMQ job queue adapter', () => {
   it('parses Redis URLs into BullMQ connection options', () => {
-    expect(parseRedisUrl('redis://localhost:56379')).toMatchObject({
+    expect(parseRedisUrl('redis://localhost:46379')).toMatchObject({
       host: 'localhost',
-      port: 56379,
+      port: 46379,
       maxRetriesPerRequest: null
     });
     expect(parseRedisUrl('rediss://user:pass@example.com:6380/2')).toMatchObject({
@@ -34,7 +34,7 @@ describe('BullMQ job queue adapter', () => {
 
   it('enqueues with the database job id as BullMQ jobId', async () => {
     const queue = createBullMqJobQueue({
-      redisUrl: 'redis://localhost:56379',
+      redisUrl: 'redis://localhost:46379',
       queueName: 'unit-test-queue',
       defaultJobOptions: { attempts: 1 }
     });

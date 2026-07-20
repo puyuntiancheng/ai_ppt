@@ -1,6 +1,7 @@
 import type { Browser } from 'playwright';
 import type { Deck, DeckElement, ShapeElement, TextElement } from '@/lib/deck/schema';
 import { sortElementsByZIndex } from '@/lib/deck/utils';
+import { formatTextElementContent } from '@/lib/deck/text';
 
 export const PDF_MIME_TYPE = 'application/pdf';
 
@@ -142,7 +143,7 @@ font-style:${element.italic ? 'italic' : 'normal'};
 text-align:${element.align ?? 'left'};
 display:flex;
 align-items:${mapVerticalAlign(element.verticalAlign)};
-justify-content:${mapHorizontalAlign(element.align)};">${escapeHtml(element.text)}</div>`;
+justify-content:${mapHorizontalAlign(element.align)};">${escapeHtml(formatTextElementContent(element))}</div>`;
 }
 
 function renderShapeElement(element: ShapeElement) {
@@ -174,7 +175,7 @@ transform-origin:center center;`;
 function fontStack(fontFamily?: string, fallbackFonts: string[] = []) {
   const fonts = [fontFamily, ...fallbackFonts, 'Arial', 'sans-serif']
     .filter(Boolean)
-    .map((font) => (font!.includes(' ') ? `"${font}"` : font));
+    .map((font) => (font!.includes(' ') ? `'${font!.replace(/'/g, "\\'")}'` : font));
 
   return fonts.join(', ');
 }

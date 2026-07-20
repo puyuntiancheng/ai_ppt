@@ -29,7 +29,7 @@ describeInfra('Prisma + BullMQ infrastructure', () => {
 
     const repository = createPrismaJobRepository(prisma);
     const queue = createBullMqJobQueue({
-      redisUrl: process.env.REDIS_URL ?? 'redis://localhost:56379',
+      redisUrl: process.env.REDIS_URL ?? 'redis://localhost:46379',
       queueName,
       defaultJobOptions: { attempts: 1 }
     });

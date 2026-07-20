@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 const envDefaults = {
   RUN_REAL_INFRA_TESTS: 'true',
   DATABASE_URL: 'postgresql://ppt:ppt@localhost:55432/ppt_pro',
-  REDIS_URL: 'redis://localhost:56379',
+  REDIS_URL: 'redis://localhost:46379',
   RUNTIME_STORE: 'prisma',
   JOB_EXECUTION_MODE: 'queue',
   NEXTAUTH_SECRET: 'replace-with-a-long-random-secret',

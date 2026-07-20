@@ -18,10 +18,14 @@ export class ActiveJobLimitError extends Error {
 }
 
 export function getActiveJobLimit(type: JobType): ActiveJobLimit | null {
-  if (type === 'GENERATE_OUTLINE' || type === 'GENERATE_DECK') {
+  if (
+    type === 'GENERATE_OUTLINE' ||
+    type === 'GENERATE_DECK' ||
+    type === 'GENERATE_SLIDE'
+  ) {
     return {
       code: 'AI_CONCURRENCY_LIMIT',
-      jobTypes: ['GENERATE_OUTLINE', 'GENERATE_DECK'],
+      jobTypes: ['GENERATE_OUTLINE', 'GENERATE_DECK', 'GENERATE_SLIDE'],
       limit: ACTIVE_AI_JOB_LIMIT,
       message: 'AI 任务正在排队或运行，请稍后再试'
     };

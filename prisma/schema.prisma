@@ -24,6 +24,8 @@ model Project {
   id            String        @id @default(cuid())
   userId        String
   title         String
+  templateId    String        @default("business-report")
+  outlineJson   Json?
   status        ProjectStatus @default(DRAFT)
   currentDeckId String?
   user          User          @relation(fields: [userId], references: [id])
@@ -42,6 +44,7 @@ model Deck {
   projectId String
   revision  Int      @default(1)
   deckJson  Json
+  pageSpecsJson Json?
   project   Project  @relation(fields: [projectId], references: [id])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -55,6 +58,7 @@ model DeckVersion {
   reason    String
   revision  Int
   deckJson  Json
+  pageSpecsJson Json?
   project   Project  @relation(fields: [projectId], references: [id])
   createdAt DateTime @default(now())
 
@@ -157,6 +161,7 @@ enum JobType {
   IMPORT_PPTX
   GENERATE_OUTLINE
   GENERATE_DECK
+  GENERATE_SLIDE
   EXPORT_PPTX
   EXPORT_PDF
 }

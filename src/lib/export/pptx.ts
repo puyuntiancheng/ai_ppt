@@ -1,6 +1,7 @@
 import pptxgen from 'pptxgenjs';
 import type { Deck, DeckElement, ShapeElement } from '@/lib/deck/schema';
 import { sortElementsByZIndex } from '@/lib/deck/utils';
+import { formatTextElementContent } from '@/lib/deck/text';
 
 export async function exportPptx(deck: Deck): Promise<Buffer> {
   const pptx = new pptxgen();
@@ -53,7 +54,7 @@ function addElementToSlide(
   element: DeckElement
 ) {
   if (element.type === 'text') {
-    slide.addText(element.text, {
+    slide.addText(formatTextElementContent(element), {
       x: element.x,
       y: element.y,
       w: element.w,

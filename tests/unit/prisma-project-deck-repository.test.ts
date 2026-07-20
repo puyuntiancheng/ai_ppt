@@ -98,6 +98,7 @@ describe('Prisma project/deck repository', () => {
       data: {
         userId: 'user_1',
         title: '项目 A',
+        templateId: 'business-report',
         status: 'DRAFT'
       }
     });

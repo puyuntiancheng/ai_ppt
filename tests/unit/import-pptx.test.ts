@@ -5,6 +5,7 @@ import {
   deckSchema,
   type Deck
 } from '@/lib/deck/schema';
+import JSZip from 'jszip';
 import { exportPptx } from '@/lib/export/pptx';
 import { importPptx } from '@/lib/import/pptx-import';
 import { getTemplateById } from '@/lib/templates';
@@ -12,7 +13,7 @@ import { getTemplateById } from '@/lib/templates';
 describe('PPTX import', () => {
   it('converts a PPTX package into editable Deck JSON', async () => {
     const sourceDeck = createImportFixtureDeck('project_source');
-    const buffer = await exportPptx(sourceDeck);
+    const buffer = await addCommentsToPptx(await exportPptx(sourceDeck));
     const result = await importPptx({
       projectId: 'project_imported',
       title: 'Imported Sample',
@@ -31,6 +32,13 @@ describe('PPTX import', () => {
     expect(result.deck.slides).toHaveLength(sourceDeck.slides.length);
     expect(result.deck.slides[0].title).toContain('Market Context');
     expect(importedText).toContain('Direct import keeps editable text');
+    expect(result.deck.slides[0].notes).toBe('Present the market evidence before the recommendation.');
+    expect(result.deck.slides[0].comments).toMatchObject([
+      {
+        authorName: 'Review User',
+        text: 'Verify the data source before presenting.'
+      }
+    ]);
     expect(result.deck.slides.some((slide) => slide.elements.some((element) => element.type === 'image'))).toBe(true);
     expect(result.deck.slides.some((slide) => slide.elements.some((element) => element.type === 'shape'))).toBe(true);
   });
@@ -102,7 +110,8 @@ function createImportFixtureDeck(projectId: string): Deck {
             h: 2,
             zIndex: 3
           }
-        ]
+        ],
+        notes: 'Present the market evidence before the recommendation.'
       },
       {
         id: 'slide_2',
@@ -147,6 +156,34 @@ function createImportFixtureDeck(projectId: string): Deck {
     createdAt: now,
     updatedAt: now
   });
+}
+
+async function addCommentsToPptx(buffer: Buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const relationsPath = 'ppt/slides/_rels/slide1.xml.rels';
+  const relations = await zip.file(relationsPath)?.async('text');
+
+  if (!relations) {
+    throw new Error('Expected exported slide relationships');
+  }
+
+  zip.file(
+    relationsPath,
+    relations.replace(
+      '</Relationships>',
+      '<Relationship Id="rIdComment" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments/comment1.xml"/></Relationships>'
+    )
+  );
+  zip.file(
+    'ppt/commentAuthors.xml',
+    '<p:cmAuthorLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cmAuthor id="0" name="Review User" initials="RU" lastIdx="1" clrIdx="0"/></p:cmAuthorLst>'
+  );
+  zip.file(
+    'ppt/comments/comment1.xml',
+    '<p:cmLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cm authorId="0" dt="2026-01-01T12:00:00Z" idx="1"><p:pos x="0" y="0"/><p:text>Verify the data source before presenting.</p:text></p:cm></p:cmLst>'
+  );
+
+  return Buffer.from(await zip.generateAsync({ type: 'uint8array' }));
 }
 
 const PIXEL_PNG_DATA_URL =

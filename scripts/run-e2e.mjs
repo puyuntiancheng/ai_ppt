@@ -7,13 +7,15 @@ const npxCommand = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const env = {
   ...process.env,
   RUNTIME_STORE: process.env.RUNTIME_STORE ?? 'prisma',
+  JOB_EXECUTION_MODE: 'inline',
   E2E_PORT: port,
   DATABASE_URL:
     process.env.DATABASE_URL ?? 'postgresql://ppt:ppt@localhost:55432/ppt_pro',
-  REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:56379',
+  REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:46379',
   NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET ?? 'test-secret',
   NEXTAUTH_URL: process.env.NEXTAUTH_URL ?? baseURL,
   INTERNAL_APP_URL: process.env.INTERNAL_APP_URL ?? baseURL,
+  AI_PROVIDER: 'mock',
   S3_ENDPOINT: process.env.S3_ENDPOINT ?? 'http://localhost:59000',
   S3_REGION: process.env.S3_REGION ?? 'local',
   S3_BUCKET: process.env.S3_BUCKET ?? 'ai-ppt',
@@ -46,7 +48,7 @@ let shuttingDown = false;
 
 try {
   await waitForServer(`${baseURL}/api/health`, 120_000);
-  const result = spawnSync(npxCommand, ['playwright', 'test'], {
+  const result = spawnSync(npxCommand, ['playwright', 'test', ...process.argv.slice(2)], {
     env,
     stdio: 'inherit'
   });

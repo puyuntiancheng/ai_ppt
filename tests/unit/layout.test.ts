@@ -164,4 +164,61 @@ describe("layout engine", () => {
       expect(cover.elements.some((el) => el.type === "text" && el.role === "subtitle")).toBe(true);
     }
   });
+
+  it("embeds each template artwork on cover and image-text layouts", () => {
+    const content: SlideContent[] = [
+      { outlineSlideId: "cover", title: "封面", subtitle: "副标题", bodyPoints: [], visualSuggestion: { type: "none" }, speakerNotes: "", layoutHint: "cover" },
+      { outlineSlideId: "image", title: "图文", bodyPoints: ["说明"], visualSuggestion: { type: "none" }, speakerNotes: "", layoutHint: "image-text" }
+    ];
+
+    for (const template of builtinTemplates) {
+      const result = buildDeck({ projectId: "artwork", title: template.name, template, slides: content });
+
+      for (const slide of result.deck.slides) {
+        const images = slide.elements.filter((element) => element.type === "image");
+        expect(images, `${template.id} ${slide.layout}`).toHaveLength(1);
+        expect(images[0].src.startsWith("data:image/png;base64,")).toBe(true);
+        expect(images[0].src.length).toBeGreaterThan(10_000);
+        expect(images[0].assetId).toBe(`template-artwork:${template.id}`);
+      }
+    }
+  });
+
+  it("uses a high-contrast title color on the dark product section layout", () => {
+    const result = buildDeck({
+      projectId: "contrast",
+      title: "产品方案",
+      template: getTemplateById("product-proposal"),
+      slides: [
+        { outlineSlideId: "section", title: "核心策略", bodyPoints: [], visualSuggestion: { type: "none" }, speakerNotes: "", layoutHint: "section" }
+      ]
+    });
+    const title = result.deck.slides[0].elements.find(
+      (element): element is TextElement => element.type === "text" && element.role === "title"
+    );
+
+    expect(result.deck.slides[0].background).toEqual({ type: "solid", color: "#0891b2" });
+    expect(title?.color).toBe("#ffffff");
+  });
+
+  it("uses bullets for content layouts but keeps quote layouts clean", () => {
+    const result = buildDeck({
+      projectId: "bullets",
+      title: "项目符号",
+      template: getTemplateById("business-report"),
+      slides: [
+        { outlineSlideId: "body", title: "正文", bodyPoints: ["第一项", "第二项"], visualSuggestion: { type: "none" }, speakerNotes: "", layoutHint: "title-body" },
+        { outlineSlideId: "quote", title: "", bodyPoints: ["一句重要的话"], visualSuggestion: { type: "none" }, speakerNotes: "", layoutHint: "quote" }
+      ]
+    });
+    const body = result.deck.slides[0].elements.find(
+      (element): element is TextElement => element.type === "text" && element.role === "body"
+    );
+    const quote = result.deck.slides[1].elements.find(
+      (element): element is TextElement => element.type === "text" && element.role === "body"
+    );
+
+    expect(body?.bullet).toBe(true);
+    expect(quote?.bullet).toBe(false);
+  });
 });

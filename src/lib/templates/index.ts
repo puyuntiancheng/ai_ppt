@@ -12,6 +12,9 @@ export const layoutSlotSchema = z.object({
   h: z.number().positive(),
   fontSize: z.number().positive().optional(),
   align: z.enum(['left', 'center', 'right']).optional(),
+  color: hexColorSchema.optional(),
+  bold: z.boolean().optional(),
+  useArtwork: z.boolean().optional(),
   decoration: z
     .object({
       shape: z.enum(['rect', 'roundRect', 'ellipse', 'line']),
@@ -33,6 +36,12 @@ export const deckTemplateSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   category: z.string().min(1),
+  artwork: z
+    .object({
+      path: z.string().regex(/^\/template-assets\/[a-z0-9-]+\.png$/),
+      alt: z.string().min(1)
+    })
+    .optional(),
   theme: themeSchema,
   layouts: z.record(slideLayoutSchema, layoutDefinitionSchema)
 });
@@ -59,4 +68,3 @@ export function getTemplateById(templateId: string) {
 export function findTemplateByDeckTheme(themeId: string) {
   return builtinTemplates.find((t) => t.theme.id === themeId) ?? builtinTemplates[0];
 }
-

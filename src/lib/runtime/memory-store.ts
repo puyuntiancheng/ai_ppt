@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { MockAIProvider } from '@/lib/ai/mock-provider';
-import { outlineSchema, type Outline } from '@/lib/ai/schemas';
+import { outlineSchema, pageSpecListSchema, type Outline, type PageSpec } from '@/lib/ai/schemas';
 import { deckSchema, type Deck } from '@/lib/deck/schema';
 import { createId } from '@/lib/deck/utils';
 import type { LayoutWarning } from '@/lib/layout/build-deck';
-import { getTemplateById } from '@/lib/templates';
+import { findTemplateByDeckTheme, getTemplateById } from '@/lib/templates';
 import type { JobStatus, JobType } from '@/lib/jobs/types';
 import {
   ACTIVE_JOB_STATUSES,
@@ -16,6 +16,8 @@ import type { AssetRecord, DocumentParseRecord } from '@/lib/assets/types';
 import { parseDocumentProcessor } from '@/worker/processors/parse-document';
 import { generateOutlineProcessor } from '@/worker/processors/generate-outline';
 import { generateDeckProcessor } from '@/worker/processors/generate-deck';
+import { generateSlideProcessor } from '@/worker/processors/generate-slide';
+import { deckToPageSpecs, slideToPageSpec } from '@/lib/ai/page-spec';
 import { exportPptxProcessor } from '@/worker/processors/export-pptx';
 import { exportPdfProcessor } from '@/worker/processors/export-pdf';
 import { importPptxProcessor } from '@/worker/processors/import-pptx';
@@ -29,6 +31,14 @@ export const createProjectInputSchema = z.object({
 
 export const patchProjectInputSchema = z.object({
   title: z.string().min(1)
+});
+
+export const projectOutlineInputSchema = z.object({
+  outline: outlineSchema.refine(
+    (outline) => outline.slides.length >= 4 && outline.slides.length <= 20,
+    'Outline must contain 4 to 20 slides'
+  ),
+  templateId: z.string().min(1)
 });
 
 export const patchDeckInputSchema = z.object({
@@ -50,6 +60,25 @@ export const deckJobInputSchema = z.object({
   projectId: z.string().min(1),
   templateId: z.string().min(1),
   outline: outlineSchema
+});
+
+export const slideJobInputSchema = z.object({
+  deckId: z.string().min(1),
+  slideId: z.string().min(1),
+  baseRevision: z.number().int().positive(),
+  operation: z.enum(['rewrite', 'shorten', 'expand', 'relayout']),
+  instruction: z.string().trim().max(500).optional(),
+  targetLayout: z
+    .enum(['title-body', 'summary', 'two-column', 'image-text', 'section', 'cover', 'quote', 'blank'])
+    .optional()
+}).superRefine((input, context) => {
+  if (input.operation === 'relayout' && !input.targetLayout) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['targetLayout'],
+      message: 'targetLayout is required for relayout'
+    });
+  }
 });
 
 export const importPptxJobInputSchema = z.object({
@@ -96,6 +125,7 @@ export type DeckRecord = {
   projectId: string;
   revision: number;
   deckJson: Deck;
+  pageSpecs?: PageSpec[];
   createdAt: string;
   updatedAt: string;
 };
@@ -106,6 +136,7 @@ export type DeckVersionRecord = {
   reason: string;
   revision: number;
   deckJson: Deck;
+  pageSpecs?: PageSpec[];
   createdAt: string;
 };
 
@@ -142,6 +173,7 @@ export class MemoryStore {
       id: createId('project'),
       userId: input.userId,
       title: input.title,
+      templateId: input.templateId,
       status: 'DRAFT',
       currentDeckId: null,
       createdAt: now,
@@ -173,6 +205,19 @@ export class MemoryStore {
     const updated = {
       ...project,
       title,
+      updatedAt: new Date().toISOString()
+    };
+    this.projects.set(projectId, updated);
+    return updated;
+  }
+
+  updateProjectOutline(projectId: string, userId: string, outline: Outline, templateId: string) {
+    getTemplateById(templateId);
+    const project = this.requireProject(projectId, userId);
+    const updated = {
+      ...project,
+      templateId,
+      outline: outlineSchema.parse(outline),
       updatedAt: new Date().toISOString()
     };
     this.projects.set(projectId, updated);
@@ -243,6 +288,7 @@ export class MemoryStore {
       ...current,
       revision,
       deckJson,
+      pageSpecs: deckToPageSpecs(deckJson, current.pageSpecs),
       updatedAt: now
     };
 
@@ -288,6 +334,7 @@ export class MemoryStore {
         language: input.payload.language,
         documentContext: this.buildDocumentContext(input.payload.assetIds)
       });
+      this.updateProjectOutline(project.id, project.userId, outline, project.templateId);
       this.markJobSucceeded(job.id, { outline });
       return this.jobs.get(job.id)!;
     } catch (error) {
@@ -328,7 +375,13 @@ export class MemoryStore {
         template,
         outline: input.payload.outline
       });
-      const deck = this.persistGeneratedDeck(project.id, result.deck, result.warnings);
+      const deck = this.persistGeneratedDeck(
+        project.id,
+        result.deck,
+        result.warnings,
+        'ai_generate',
+        result.slideContent
+      );
       this.markJobSucceeded(job.id, {
         deckId: deck.id,
         warnings: result.warnings
@@ -339,6 +392,104 @@ export class MemoryStore {
       this.setProjectStatus(project.id, project.currentDeckId ? 'READY' : 'FAILED');
       return this.jobs.get(job.id)!;
     }
+  }
+
+  async createSlideJob(input: {
+    userId: string;
+    idempotencyKey?: string;
+    payload: z.infer<typeof slideJobInputSchema>;
+  }) {
+    const existing = this.findExistingJob(input.userId, input.idempotencyKey);
+    if (existing) {
+      return existing;
+    }
+
+    const record = this.decks.get(input.payload.deckId);
+    if (!record) {
+      throw new Error('NOT_FOUND');
+    }
+    const project = this.requireProject(record.projectId, input.userId);
+    const slideIndex = record.deckJson.slides.findIndex(
+      (slide) => slide.id === input.payload.slideId
+    );
+    if (slideIndex < 0) {
+      throw new Error('NOT_FOUND');
+    }
+
+    this.assertUserActiveJobLimit(input.userId, 'GENERATE_SLIDE');
+    const job = this.createJob({
+      userId: input.userId,
+      projectId: project.id,
+      type: 'GENERATE_SLIDE',
+      inputJson: input.payload,
+      idempotencyKey: input.idempotencyKey
+    });
+
+    try {
+      this.markJobRunning(job.id);
+      if (record.revision !== input.payload.baseRevision) {
+        throw new RevisionConflictError(record.revision);
+      }
+      const pageSpecs = record.pageSpecs ?? record.deckJson.slides.map(slideToPageSpec);
+      const result = await generateSlideProcessor({
+        aiProvider: this.aiProvider,
+        projectId: project.id,
+        template: findTemplateByDeckTheme(record.deckJson.theme.id),
+        currentSlide: record.deckJson.slides[slideIndex],
+        currentPageSpec: pageSpecs[slideIndex],
+        operation: input.payload.operation,
+        instruction: input.payload.instruction,
+        targetLayout: input.payload.targetLayout
+      });
+      const current = this.decks.get(record.id);
+      if (!current || current.revision !== input.payload.baseRevision) {
+        throw new RevisionConflictError(current?.revision ?? record.revision);
+      }
+
+      const now = new Date().toISOString();
+      const revision = current.revision + 1;
+      const deckJson = deckSchema.parse({
+        ...current.deckJson,
+        revision,
+        updatedAt: now,
+        slides: current.deckJson.slides.map((slide, index) =>
+          index === slideIndex ? result.slide : slide
+        )
+      });
+      const nextPageSpecs = pageSpecs.map((spec, index) =>
+        index === slideIndex ? result.pageSpec : spec
+      );
+      this.decks.set(current.id, {
+        ...current,
+        revision,
+        deckJson,
+        pageSpecs: nextPageSpecs,
+        updatedAt: now
+      });
+      this.deckVersions.push({
+        id: createId('deck_version'),
+        projectId: project.id,
+        reason: `ai_slide_${input.payload.operation}`,
+        revision,
+        deckJson,
+        pageSpecs: nextPageSpecs,
+        createdAt: now
+      });
+      this.markJobSucceeded(job.id, {
+        deckId: current.id,
+        slideId: input.payload.slideId,
+        revision,
+        warnings: result.warnings
+      });
+    } catch (error) {
+      this.markJobFailed(
+        job.id,
+        error instanceof RevisionConflictError ? 'REVISION_CONFLICT' : 'AI_PROVIDER_ERROR',
+        error
+      );
+    }
+
+    return this.jobs.get(job.id)!;
   }
 
   async createImportPptxJob(input: {
@@ -712,7 +863,8 @@ export class MemoryStore {
     projectId: string,
     deck: Deck,
     _warnings: LayoutWarning[] | unknown[],
-    reason = 'ai_generate'
+    reason = 'ai_generate',
+    pageSpecs?: PageSpec[]
   ) {
     const now = new Date().toISOString();
     const deckJson = deckSchema.parse({
@@ -725,6 +877,7 @@ export class MemoryStore {
       projectId,
       revision: 1,
       deckJson,
+      pageSpecs: pageSpecs ? pageSpecListSchema.parse(pageSpecs) : undefined,
       createdAt: deck.createdAt,
       updatedAt: now
     };
@@ -747,6 +900,7 @@ export class MemoryStore {
       reason,
       revision: 1,
       deckJson,
+      pageSpecs: record.pageSpecs,
       createdAt: now
     });
 

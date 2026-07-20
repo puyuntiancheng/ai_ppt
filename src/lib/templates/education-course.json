@@ -2,6 +2,7 @@
   "id": "education-course",
   "name": "教育课件",
   "category": "education",
+  "artwork": { "path": "/template-assets/education-course.png", "alt": "互动学习与课程进度插画" },
   "theme": {
     "id": "education-course",
     "name": "教育课件",
@@ -17,9 +18,11 @@
       "background": { "type": "solid", "color": "#ffffff" },
       "slots": [
         { "role": "decoration", "x": 0, "y": 7.32, "w": 13.333, "h": 0.18, "decoration": { "shape": "rect", "fill": "#16a34a" } },
-        { "role": "decoration", "x": 0, "y": 5.6, "w": 1.8, "h": 1.72, "decoration": { "shape": "roundRect", "fill": "#16a34a", "radius": 0, "opacity": 0.08 } },
-        { "role": "title", "x": 1, "y": 2.3, "w": 11, "h": 1.15, "fontSize": 36, "align": "center" },
-        { "role": "subtitle", "x": 1, "y": 3.65, "w": 11, "h": 0.55, "fontSize": 17, "align": "center" }
+        { "role": "decoration", "x": 0.85, "y": 1.65, "w": 0.82, "h": 0.08, "decoration": { "shape": "roundRect", "fill": "#16a34a", "radius": 0.04 } },
+        { "role": "decoration", "x": 7.05, "y": 0.58, "w": 0.12, "h": 6.18, "decoration": { "shape": "rect", "fill": "#bbf7d0" } },
+        { "role": "title", "x": 0.85, "y": 2.08, "w": 5.6, "h": 1.5, "fontSize": 36, "align": "left" },
+        { "role": "subtitle", "x": 0.9, "y": 3.75, "w": 5.45, "h": 0.7, "fontSize": 17, "align": "left" },
+        { "role": "image", "x": 7.17, "y": 0.58, "w": 5.55, "h": 6.18, "useArtwork": true }
       ]
     },
     "section": {
@@ -57,7 +60,7 @@
         { "role": "decoration", "x": 0, "y": 0, "w": 13.333, "h": 0.065, "decoration": { "shape": "rect", "fill": "#16a34a" } },
         { "role": "title", "x": 0.8, "y": 0.55, "w": 11.5, "h": 0.7, "fontSize": 30, "align": "left" },
         { "role": "subtitle", "x": 0.8, "y": 1.2, "w": 8, "h": 0.4, "fontSize": 15, "align": "left" },
-        { "role": "image", "x": 0.9, "y": 1.75, "w": 5.8, "h": 5.1 },
+        { "role": "image", "x": 0.9, "y": 1.75, "w": 5.8, "h": 5.1, "useArtwork": true },
         { "role": "body", "x": 7.1, "y": 1.85, "w": 5.2, "h": 5, "fontSize": 19, "align": "left" }
       ]
     },

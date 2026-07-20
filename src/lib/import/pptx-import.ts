@@ -9,6 +9,7 @@ import {
   type Deck,
   type DeckElement,
   type Slide,
+  type SlideComment,
   type SlideLayout
 } from '@/lib/deck/schema';
 import { createId, reindexSlides, roundInch } from '@/lib/deck/utils';
@@ -60,6 +61,7 @@ export async function importPptx(input: ImportPptxInput): Promise<ImportPptxResu
   const slidePaths = await getSlidePaths(zip, presentation);
   const selectedSlidePaths = slidePaths.slice(0, MAX_IMPORTED_SLIDES);
   const warnings: ImportPptxWarning[] = [];
+  const commentAuthors = await readCommentAuthors(zip);
 
   if (slidePaths.length > selectedSlidePaths.length) {
     warnings.push({
@@ -92,6 +94,7 @@ export async function importPptx(input: ImportPptxInput): Promise<ImportPptxResu
       sourceSize,
       slideIndex,
       defaultBackground: template.theme.backgroundColor,
+      commentAuthors,
       warnings
     });
     slides.push(slide);
@@ -128,6 +131,7 @@ async function importSlide(input: {
   sourceSize: { widthEmu: number; heightEmu: number };
   slideIndex: number;
   defaultBackground: string;
+  commentAuthors: Map<string, string>;
   warnings: ImportPptxWarning[];
 }): Promise<Slide> {
   const cSld = asNode(input.slideRoot['p:cSld']);
@@ -167,6 +171,10 @@ async function importSlide(input: {
     (element): element is Extract<DeckElement, { type: 'text' }> => element.type === 'text'
   );
   const title = titleElement?.text ?? firstTextElement?.text;
+  const [notes, comments] = await Promise.all([
+    readSlideNotes(input.zip, input.relationships),
+    readSlideComments(input.zip, input.relationships, input.commentAuthors)
+  ]);
 
   return {
     id: createId('slide'),
@@ -175,8 +183,90 @@ async function importSlide(input: {
     layout: inferLayout(elements),
     background: readSlideBackground(input.slideRoot, input.defaultBackground),
     elements,
-    notes: undefined
+    notes: notes || undefined,
+    comments: comments.length > 0 ? comments : undefined
   };
+}
+
+async function readSlideNotes(zip: JSZip, relationships: Map<string, string>) {
+  const notesPath = findRelatedPath(relationships, 'ppt/notesSlides/notesSlide');
+  if (!notesPath) {
+    return '';
+  }
+
+  const notesXml = await readZipTextOptional(zip, notesPath);
+  const notesRoot = notesXml ? (parseXml(notesXml)['p:notes'] as XmlNode | undefined) : undefined;
+  const shapeTree = asNode(asNode(notesRoot?.['p:cSld'])?.['p:spTree']);
+
+  return collectNodes(shapeTree?.['p:sp'])
+    .filter((shape) => !isNotesMetadataShape(shape))
+    .map((shape) => readText(shape['p:txBody']))
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+}
+
+function isNotesMetadataShape(shape: XmlNode) {
+  const placeholder = asNode(asNode(shape['p:nvSpPr'])?.['p:nvPr'])?.['p:ph'];
+  return ['dt', 'ftr', 'sldNum'].includes(readAttr(placeholder, 'type') ?? '');
+}
+
+async function readSlideComments(
+  zip: JSZip,
+  relationships: Map<string, string>,
+  commentAuthors: Map<string, string>
+): Promise<SlideComment[]> {
+  const commentsPath = findRelatedPath(relationships, 'ppt/comments/comment');
+  if (!commentsPath) {
+    return [];
+  }
+
+  const commentsXml = await readZipTextOptional(zip, commentsPath);
+  const commentList = commentsXml
+    ? (parseXml(commentsXml)['p:cmLst'] as XmlNode | undefined)
+    : undefined;
+
+  return collectNodes(commentList?.['p:cm']).flatMap((comment) => {
+    const text = textNodeValue(comment['p:text']).trim();
+    if (!text) {
+      return [];
+    }
+
+    const authorId = readAttr(comment, 'authorId');
+    return [{
+      id: createId('imported_comment'),
+      authorName: (authorId ? commentAuthors.get(authorId) : undefined) ?? 'Imported author',
+      text: text.slice(0, 2000),
+      createdAt: normalizeCommentDate(readAttr(comment, 'dt'))
+    }];
+  });
+}
+
+async function readCommentAuthors(zip: JSZip) {
+  const authorsXml = await readZipTextOptional(zip, 'ppt/commentAuthors.xml');
+  const authorList = authorsXml
+    ? (parseXml(authorsXml)['p:cmAuthorLst'] as XmlNode | undefined)
+    : undefined;
+  const authors = new Map<string, string>();
+
+  for (const author of collectNodes(authorList?.['p:cmAuthor'])) {
+    const id = readAttr(author, 'id');
+    const name = readAttr(author, 'name');
+    if (id && name) {
+      authors.set(id, name);
+    }
+  }
+
+  return authors;
+}
+
+function findRelatedPath(relationships: Map<string, string>, prefix: string) {
+  return Array.from(relationships.values()).find((filePath) => filePath.startsWith(prefix));
+}
+
+function normalizeCommentDate(value?: string) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toISOString() : new Date().toISOString();
 }
 
 function importShape(
@@ -539,4 +629,9 @@ async function readZipText(zip: JSZip, filePath: string) {
   }
 
   return file.async('text');
+}
+
+async function readZipTextOptional(zip: JSZip, filePath: string) {
+  const file = zip.file(filePath);
+  return file ? file.async('text') : undefined;
 }

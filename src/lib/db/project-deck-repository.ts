@@ -1,5 +1,7 @@
 import type { Deck } from '@/lib/deck/schema';
 import { deckSchema } from '@/lib/deck/schema';
+import { outlineSchema, pageSpecListSchema, type Outline, type PageSpec } from '@/lib/ai/schemas';
+import { deckToPageSpecs } from '@/lib/ai/page-spec';
 import type { ProjectRecord } from '@/lib/projects/types';
 import { getTemplateById } from '@/lib/templates';
 
@@ -7,6 +9,8 @@ export type ProjectDeckRow = {
   id: string;
   userId: string;
   title: string;
+  templateId?: string;
+  outlineJson?: unknown;
   status: ProjectRecord['status'];
   currentDeckId: string | null;
   createdAt: Date | string;
@@ -18,6 +22,7 @@ export type DeckRow = {
   projectId: string;
   revision: number;
   deckJson: unknown;
+  pageSpecsJson?: unknown;
   createdAt: Date | string;
   updatedAt: Date | string;
 };
@@ -72,6 +77,7 @@ export function createPrismaProjectDeckRepository(
         data: {
           userId: input.userId,
           title: input.title,
+          templateId: input.templateId,
           status: 'DRAFT'
         }
       });
@@ -118,6 +124,25 @@ export function createPrismaProjectDeckRepository(
         data: { title }
       });
 
+      return mapProjectRow(row);
+    },
+
+    async updateProjectOutline(
+      projectId: string,
+      userId: string,
+      outline: Outline,
+      templateId: string
+    ): Promise<ProjectRecord | null> {
+      getTemplateById(templateId);
+      const project = await this.getProject(projectId, userId);
+      if (!project) {
+        return null;
+      }
+
+      const row = await client.project.update({
+        where: { id: projectId },
+        data: { outlineJson: outlineSchema.parse(outline), templateId }
+      });
       return mapProjectRow(row);
     },
 
@@ -187,12 +212,17 @@ export function createPrismaProjectDeckRepository(
           revision,
           updatedAt: savedAt
         });
+        const currentPageSpecs = current.pageSpecsJson
+          ? pageSpecListSchema.parse(current.pageSpecsJson)
+          : [];
+        const pageSpecs = deckToPageSpecs(deckJson, currentPageSpecs);
 
         await transaction.deck.update({
           where: { id: input.deckId },
           data: {
             revision,
-            deckJson
+            deckJson,
+            pageSpecsJson: pageSpecs
           }
         });
         await transaction.deckVersion.create({
@@ -200,7 +230,8 @@ export function createPrismaProjectDeckRepository(
             projectId: current.projectId,
             reason: 'manual_save',
             revision,
-            deckJson
+            deckJson,
+            pageSpecsJson: pageSpecs
           }
         });
 
@@ -219,11 +250,17 @@ export function mapProjectRow(row: ProjectDeckRow): ProjectRecord {
     id: row.id,
     userId: row.userId,
     title: row.title,
+    templateId: row.templateId ?? 'business-report',
+    outline: row.outlineJson ? outlineSchema.parse(row.outlineJson) : undefined,
     status: row.status,
     currentDeckId: row.currentDeckId,
     createdAt: serializeDate(row.createdAt),
     updatedAt: serializeDate(row.updatedAt)
   };
+}
+
+export function mapPageSpecs(row: DeckRow): PageSpec[] | undefined {
+  return row.pageSpecsJson ? pageSpecListSchema.parse(row.pageSpecsJson) : undefined;
 }
 
 export function mapDeckRow(row: DeckRow): Deck {

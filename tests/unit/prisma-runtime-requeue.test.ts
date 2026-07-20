@@ -28,7 +28,7 @@ vi.mock('@/lib/db/prisma', () => ({
 
 vi.mock('@/lib/env', () => ({
   parseEnv: () => ({
-    REDIS_URL: 'redis://localhost:56379',
+    REDIS_URL: 'redis://localhost:46379',
     AI_PROVIDER: 'mock'
   })
 }));

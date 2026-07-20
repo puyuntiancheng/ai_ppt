@@ -18,6 +18,9 @@ describe('PPTX export', () => {
       /^ppt\/slides\/slide\d+\.xml$/.test(fileName)
     );
     const firstSlideXml = await zip.file('ppt/slides/slide1.xml')?.async('text');
+    const notesFiles = Object.keys(zip.files).filter((fileName) =>
+      /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(fileName)
+    );
 
     expect(buffer.length).toBeGreaterThan(1000);
     expect(buffer.subarray(0, 2).toString()).toBe('PK');
@@ -25,6 +28,7 @@ describe('PPTX export', () => {
     expect(deck.slides).toHaveLength(10);
     expect(slideFiles).toHaveLength(deck.slides.length);
     expect(firstSlideXml).toContain(deck.slides[0].title);
+    expect(notesFiles.length).toBeGreaterThan(0);
   });
 
   it('embeds data URL image elements as PPTX media', async () => {
@@ -50,6 +54,9 @@ describe('PDF preview export', () => {
     expect(html).toContain(deck.slides[0].title);
     expect(html).toContain('left:');
     expect(html).toContain('page-break-after: always');
+    expect(html).toContain('• ');
+    expect(html).toContain("font-family:'Microsoft YaHei', Arial, sans-serif");
+    expect(html).not.toContain('font-family:"Microsoft YaHei"');
   });
 
   it('renders data URL image elements in the printable HTML preview', async () => {

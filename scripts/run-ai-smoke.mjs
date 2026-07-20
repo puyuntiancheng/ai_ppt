@@ -33,7 +33,7 @@ const child = spawn(
     env: {
       DATABASE_URL:
         process.env.DATABASE_URL ?? 'postgresql://ppt:ppt@localhost:55432/ppt_pro',
-      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:56379',
+      REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:46379',
       RUNTIME_STORE: process.env.RUNTIME_STORE ?? 'memory',
       JOB_EXECUTION_MODE: process.env.JOB_EXECUTION_MODE ?? 'inline',
       NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET ?? 'ai-smoke-secret',

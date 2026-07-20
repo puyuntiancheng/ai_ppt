@@ -12,20 +12,26 @@ import type {
   ImageElement,
   ShapeElement,
   Slide,
+  SlideComment,
   TextElement
 } from '@/lib/deck/schema';
 import {
+  addSlideComment,
   addSlideAfter,
+  applyDeckTemplate,
   deleteElement,
+  deleteSlideComment,
   deleteSlide,
   duplicateElement,
   duplicateSlide,
   moveSlideById,
   replaceElementWithImage,
+  setSlideCommentResolved,
   updateElementFrame,
   updateImageElement,
   updateShapeElementStyle,
   updateSlideTitle,
+  updateSlideNotes,
   updateTextElement,
   updateTextElementStyle
 } from '@/lib/editor/deck-edit';
@@ -33,9 +39,17 @@ import {
   clearFailedDraft,
   persistFailedDraft
 } from '@/lib/editor/failed-draft';
-import { SLIDE_HEIGHT_IN, SLIDE_WIDTH_IN } from '@/lib/deck/schema';
+import { PX_PER_INCH, SLIDE_HEIGHT_IN, SLIDE_WIDTH_IN } from '@/lib/deck/schema';
+import { formatTextElementContent } from '@/lib/deck/text';
+import {
+  builtinTemplates,
+  findTemplateByDeckTheme,
+  getTemplateById
+} from '@/lib/templates';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'failed' | 'conflict';
+type PropertyTab = 'design' | 'comments';
+type SlideAiOperation = 'rewrite' | 'shorten' | 'expand' | 'relayout';
 const MAX_HISTORY = 30;
 
 export function EditorClient({
@@ -48,13 +62,23 @@ export function EditorClient({
   const [deck, setDeck] = useState<Deck | null>(null);
   const [activeSlideId, setActiveSlideId] = useState<string | null>(null);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
+  const [editingElementId, setEditingElementId] = useState<string | null>(null);
   const [status, setStatus] = useState('加载 Deck 中');
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState('');
   const [sessionUserId, setSessionUserId] = useState('anonymous');
+  const [sessionUserName, setSessionUserName] = useState('当前用户');
+  const [propertyTab, setPropertyTab] = useState<PropertyTab>('design');
   const [isExporting, setIsExporting] = useState(false);
+  const [isSwitchingTemplate, setIsSwitchingTemplate] = useState(false);
+  const [slideAiOperation, setSlideAiOperation] = useState<SlideAiOperation>('rewrite');
+  const [slideAiInstruction, setSlideAiInstruction] = useState('');
+  const [slideAiLayout, setSlideAiLayout] = useState<Slide['layout']>('title-body');
+  const [slideAiStatus, setSlideAiStatus] = useState('');
+  const [isGeneratingSlide, setIsGeneratingSlide] = useState(false);
   const [undoStack, setUndoStack] = useState<Deck[]>([]);
   const [redoStack, setRedoStack] = useState<Deck[]>([]);
+  const deckRef = useRef<Deck | null>(null);
   const lastSavedSnapshotRef = useRef('');
 
   useEffect(() => {
@@ -63,11 +87,18 @@ export function EditorClient({
   }, [projectId, deckId]);
 
   useEffect(() => {
+    deckRef.current = deck;
+  }, [deck]);
+
+  useEffect(() => {
     void fetch('/api/auth/session')
       .then((response) => response.json())
       .then((session) => {
         if (session?.user?.id) {
           setSessionUserId(session.user.id);
+        }
+        if (session?.user) {
+          setSessionUserName(session.user.name || session.user.email || '当前用户');
         }
       })
       .catch(() => undefined);
@@ -84,6 +115,9 @@ export function EditorClient({
   const selectedElement = activeSlide?.elements.find(
     (element) => element.id === selectedElementId
   );
+  const activeTemplate = deck
+    ? findTemplateByDeckTheme(deck.theme.id)
+    : builtinTemplates[0];
 
   const saveStatusText = useMemo(() => {
     if (saveState === 'dirty') {
@@ -136,6 +170,7 @@ export function EditorClient({
       deckPayload.deck.slides[0]?.elements.find((element: DeckElement) => element.type === 'text')
         ?.id ?? null
     );
+    setEditingElementId(null);
     setSaveState('saved');
     setSaveError('');
     setStatus('已加载');
@@ -185,6 +220,7 @@ export function EditorClient({
 
     setActiveSlideId(nextSlide?.id ?? null);
     setSelectedElementId(nextElement?.id ?? null);
+    setEditingElementId(null);
   }
 
   function applyHistoryDeck(nextDeck: Deck, message: string) {
@@ -227,8 +263,13 @@ export function EditorClient({
     applyHistoryDeck(nextDeck, '已重做，未保存');
   }
 
-  function beginInlineTextEdit() {
+  function beginInlineTextEdit(elementId: string) {
+    if (editingElementId === elementId) {
+      return;
+    }
+
     pushUndoSnapshot(deck);
+    setEditingElementId(elementId);
   }
 
   function updateInlineTextElement(slideId: string, elementId: string, text: string) {
@@ -246,6 +287,63 @@ export function EditorClient({
     }
 
     setDirtyDeck(updateSlideTitle(deck, activeSlide.id, title));
+  }
+
+  function beginActiveSlideNotesEdit() {
+    pushUndoSnapshot(deck);
+  }
+
+  function updateActiveSlideNotes(notes: string) {
+    if (!activeSlide) {
+      return;
+    }
+
+    setDeck((currentDeck) =>
+      currentDeck ? updateSlideNotes(currentDeck, activeSlide.id, notes) : currentDeck
+    );
+    setSaveState('dirty');
+    setSaveError('');
+    setStatus('备注已更新，等待自动保存');
+  }
+
+  function createActiveSlideComment(text: string) {
+    if (!deck || !activeSlide) {
+      return false;
+    }
+
+    const result = addSlideComment(deck, activeSlide.id, {
+      authorId: sessionUserId === 'anonymous' ? undefined : sessionUserId,
+      authorName: sessionUserName,
+      text
+    });
+    if (!result.commentId) {
+      return false;
+    }
+
+    setDirtyDeck(result.deck, '批注已添加，等待自动保存');
+    return true;
+  }
+
+  function resolveActiveSlideComment(commentId: string, resolved: boolean) {
+    if (!deck || !activeSlide) {
+      return;
+    }
+
+    setDirtyDeck(
+      setSlideCommentResolved(deck, activeSlide.id, commentId, resolved),
+      resolved ? '批注已解决，等待自动保存' : '批注已恢复，等待自动保存'
+    );
+  }
+
+  function removeActiveSlideComment(commentId: string) {
+    if (!deck || !activeSlide) {
+      return;
+    }
+
+    setDirtyDeck(
+      deleteSlideComment(deck, activeSlide.id, commentId),
+      '批注已删除，等待自动保存'
+    );
   }
 
   function updateSelectedFrame(patch: Parameters<typeof updateElementFrame>[3]) {
@@ -387,6 +485,106 @@ export function EditorClient({
     restoreSelection(result.deck, result.nextSlideId);
   }
 
+  async function switchTemplate(templateId: string) {
+    const currentDeck = deckRef.current;
+    if (!currentDeck || currentDeck.theme.id === templateId || isSwitchingTemplate) {
+      return;
+    }
+
+    setIsSwitchingTemplate(true);
+    setStatus('正在切换模板');
+    try {
+      const template = getTemplateById(templateId);
+      const artworkSrc = template.artwork
+        ? await loadTemplateArtworkDataUri(template.artwork.path)
+        : undefined;
+      const latestDeck = deckRef.current;
+      if (!latestDeck) {
+        return;
+      }
+
+      const nextDeck = applyDeckTemplate(latestDeck, template, artworkSrc);
+      pushUndoSnapshot(latestDeck);
+      deckRef.current = nextDeck;
+      setDeck(nextDeck);
+      restoreSelection(nextDeck, activeSlideId, selectedElementId);
+      setSaveState('dirty');
+      setSaveError('');
+      setStatus(`已切换为${template.name}，等待自动保存`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '模板切换失败';
+      setSaveState('failed');
+      setSaveError(message);
+      setStatus(message);
+    } finally {
+      setIsSwitchingTemplate(false);
+    }
+  }
+
+  async function runSlideAi() {
+    const currentDeck = deckRef.current;
+    if (!currentDeck || !activeSlide || saveState !== 'saved' || isGeneratingSlide) {
+      return;
+    }
+
+    setIsGeneratingSlide(true);
+    setSlideAiStatus('正在生成当前页');
+    try {
+      const response = await fetch('/api/ai/slide', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': `slide:${currentDeck.id}:${activeSlide.id}:${Date.now()}`
+        },
+        body: JSON.stringify({
+          deckId: currentDeck.id,
+          slideId: activeSlide.id,
+          baseRevision: currentDeck.revision,
+          operation: slideAiOperation,
+          instruction: slideAiInstruction.trim() || undefined,
+          targetLayout: slideAiOperation === 'relayout' ? slideAiLayout : undefined
+        })
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error?.message ?? '单页生成失败');
+      }
+      await waitForSlideJob(payload.jobId as string);
+      const deckResponse = await fetch(`/api/decks/${currentDeck.id}`);
+      const deckPayload = await deckResponse.json();
+      if (!deckResponse.ok) {
+        throw new Error(deckPayload.error?.message ?? '页面刷新失败');
+      }
+
+      const nextDeck = deckPayload.deck as Deck;
+      deckRef.current = nextDeck;
+      setDeck(nextDeck);
+      lastSavedSnapshotRef.current = createDeckSnapshot(nextDeck);
+      setActiveSlideId(activeSlide.id);
+      setSelectedElementId(
+        nextDeck.slides
+          .find((slide) => slide.id === activeSlide.id)
+          ?.elements.find((element) => element.type === 'text')?.id ?? null
+      );
+      setEditingElementId(null);
+      setSaveState('saved');
+      setSaveError('');
+      setUndoStack([]);
+      setRedoStack([]);
+      setSlideAiStatus('当前页已更新');
+      setStatus('AI 单页生成完成');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '单页生成失败';
+      setSlideAiStatus(
+        message.includes('REVISION_CONFLICT')
+          ? '页面已被修改，请刷新后重试'
+          : message
+      );
+    } finally {
+      setIsGeneratingSlide(false);
+    }
+  }
+
   function beginCanvasTransform() {
     pushUndoSnapshot(deck);
   }
@@ -449,9 +647,26 @@ export function EditorClient({
         revision: payload.revision,
         updatedAt: payload.savedAt
       };
-      setDeck(savedDeck);
       lastSavedSnapshotRef.current = createDeckSnapshot(savedDeck);
       clearFailedDraftBestEffort(sessionUserId, savedDeck.id);
+
+      const currentDeck = deckRef.current;
+      if (currentDeck && createDeckSnapshot(currentDeck) !== nextSnapshot) {
+        const rebasedDeck = {
+          ...currentDeck,
+          revision: payload.revision,
+          updatedAt: payload.savedAt
+        };
+        deckRef.current = rebasedDeck;
+        setDeck(rebasedDeck);
+        setSaveState('dirty');
+        setSaveError('');
+        setStatus('保存期间检测到新修改，正在继续保存');
+        return null;
+      }
+
+      deckRef.current = savedDeck;
+      setDeck(savedDeck);
       setSaveState('saved');
       setSaveError('');
       setStatus('已保存');
@@ -543,6 +758,7 @@ export function EditorClient({
           <p className="status" data-testid="save-status">
             {saveStatusText}
             {deck ? ` · revision ${deck.revision}` : ''}
+            {deck ? ` · ${activeTemplate.name}` : ''}
           </p>
         </div>
         <div className="editor-actions">
@@ -641,6 +857,7 @@ export function EditorClient({
                   isActive={slide.id === activeSlide?.id}
                   onClick={() => {
                     setActiveSlideId(slide.id);
+                    setEditingElementId(null);
                     setSelectedElementId(
                       slide.elements.find((element) => element.type === 'text')?.id ?? null
                     );
@@ -649,68 +866,346 @@ export function EditorClient({
               ))}
         </aside>
 
-        <section className="editor-canvas">
+        <section className="editor-main-column">
+          <section className="editor-canvas">
+            {activeSlide ? (
+              <SlidePreview
+                editingElementId={editingElementId}
+                selectedElementId={selectedElementId}
+                slide={activeSlide}
+                onBeginTransform={beginCanvasTransform}
+                onBeginTextEdit={beginInlineTextEdit}
+                onFinishTextEdit={() => setEditingElementId(null)}
+                onSelect={(elementId) => {
+                  setSelectedElementId(elementId);
+                  if (editingElementId !== elementId) {
+                    setEditingElementId(null);
+                  }
+                }}
+                onTextChange={updateInlineTextElement}
+                onTransform={transformCanvasElement}
+              />
+            ) : null}
+          </section>
+
           {activeSlide ? (
-            <SlidePreview
-              selectedElementId={selectedElementId}
-              slide={activeSlide}
-              onBeginTransform={beginCanvasTransform}
-              onBeginTextEdit={beginInlineTextEdit}
-              onSelect={setSelectedElementId}
-              onTextChange={updateInlineTextElement}
-              onTransform={transformCanvasElement}
+            <SlideNotesPanel
+              key={activeSlide.id}
+              notes={activeSlide.notes ?? ''}
+              onBeginEdit={beginActiveSlideNotesEdit}
+              onChange={updateActiveSlideNotes}
             />
           ) : null}
         </section>
 
         <aside className="editor-properties panel stack">
-          <h2 style={{ margin: 0, fontSize: 18 }}>属性</h2>
-          {activeSlide ? (
-            <div className="field">
-              <label htmlFor="slide-title">页面标题</label>
-              <input
-                id="slide-title"
-                value={activeSlide.title ?? ''}
-                onChange={(event) => updateActiveSlideTitle(event.target.value)}
-              />
-            </div>
-          ) : null}
+          <div aria-label="侧边栏功能" className="editor-panel-tabs" role="tablist">
+            {([
+              ['design', '设计'],
+              ['comments', `批注${activeSlide?.comments?.filter((comment) => !comment.resolvedAt).length ? ` (${activeSlide.comments.filter((comment) => !comment.resolvedAt).length})` : ''}`]
+            ] as const).map(([tab, label]) => (
+              <button
+                aria-selected={propertyTab === tab}
+                className={propertyTab === tab ? 'active' : ''}
+                data-testid={`property-tab-${tab}`}
+                key={tab}
+                onClick={() => setPropertyTab(tab)}
+                role="tab"
+                type="button"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-          {selectedElement ? (
+          {propertyTab === 'design' ? (
             <>
-              <FrameFields element={selectedElement} onChange={updateSelectedFrame} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <button className="button" type="button" onClick={duplicateSelectedElement}>
-                  复制
-                </button>
-                <button className="button danger" type="button" onClick={deleteSelectedElement}>
-                  删除
-                </button>
+              <h2 style={{ margin: 0, fontSize: 18 }}>属性</h2>
+              <div className="field editor-template-field">
+                <label htmlFor="editor-template">模板</label>
+                <div className="editor-template-control">
+                  <span
+                    aria-hidden="true"
+                    className="editor-template-swatch"
+                    style={{ backgroundColor: activeTemplate.theme.primaryColor }}
+                  />
+                  <select
+                    data-testid="editor-template"
+                    disabled={!deck || isSwitchingTemplate || saveState === 'conflict'}
+                    id="editor-template"
+                    onChange={(event) => void switchTemplate(event.target.value)}
+                    value={activeTemplate.id}
+                  >
+                    {builtinTemplates.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {template.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+              {activeSlide ? (
+                <section className="ai-slide-panel" aria-labelledby="ai-slide-heading">
+                  <h3 id="ai-slide-heading">AI 单页编辑</h3>
+                  <div className="ai-slide-operations" role="group" aria-label="单页 AI 操作">
+                    {([
+                      ['rewrite', '重写'],
+                      ['shorten', '精简'],
+                      ['expand', '扩写'],
+                      ['relayout', '换版式']
+                    ] as const).map(([operation, label]) => (
+                      <button
+                        className={`button${slideAiOperation === operation ? ' active' : ''}`}
+                        key={operation}
+                        onClick={() => setSlideAiOperation(operation)}
+                        type="button"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {slideAiOperation === 'relayout' ? (
+                    <div className="field">
+                      <label htmlFor="ai-slide-layout">目标版式</label>
+                      <select id="ai-slide-layout" value={slideAiLayout} onChange={(event) => setSlideAiLayout(event.target.value as Slide['layout'])}>
+                        {(['title-body', 'summary', 'two-column', 'image-text', 'section', 'cover', 'quote'] as const).map((layout) => (
+                          <option key={layout} value={layout}>{layout}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <textarea
+                      aria-label="补充要求"
+                      maxLength={500}
+                      onChange={(event) => setSlideAiInstruction(event.target.value)}
+                      placeholder="补充要求（可选）"
+                      value={slideAiInstruction}
+                    />
+                  )}
+                  <button
+                    className="button primary"
+                    data-testid="generate-slide-ai"
+                    disabled={isGeneratingSlide || saveState !== 'saved'}
+                    onClick={() => void runSlideAi()}
+                    type="button"
+                  >
+                    {isGeneratingSlide ? '生成中' : '应用到当前页'}
+                  </button>
+                  {slideAiStatus ? <p className="status" role="status">{slideAiStatus}</p> : null}
+                </section>
+              ) : null}
+              {activeSlide ? (
+                <div className="field">
+                  <label htmlFor="slide-title">页面标题</label>
+                  <input
+                    id="slide-title"
+                    value={activeSlide.title ?? ''}
+                    onChange={(event) => updateActiveSlideTitle(event.target.value)}
+                  />
+                </div>
+              ) : null}
+
+              {selectedElement ? (
+                <>
+                  <FrameFields element={selectedElement} onChange={updateSelectedFrame} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <button className="button" type="button" onClick={duplicateSelectedElement}>
+                      复制
+                    </button>
+                    <button className="button danger" type="button" onClick={deleteSelectedElement}>
+                      删除
+                    </button>
+                  </div>
+                </>
+              ) : null}
+
+              {selectedTextElement ? (
+                <TextStyleFields element={selectedTextElement} onChange={updateSelectedTextStyle} />
+              ) : null}
+
+              {selectedElement?.type === 'shape' ? (
+                <ShapeStyleFields element={selectedElement} onChange={updateSelectedShapeStyle} />
+              ) : null}
+
+              {selectedElement ? (
+                <ImageReplaceField onReplace={replaceSelectedWithUploadedImage} />
+              ) : null}
+
+              {selectedElement?.type === 'image' ? (
+                <ImageFields element={selectedElement} onChange={updateSelectedImage} />
+              ) : (
+                !selectedElement && <p className="status">选择画布元素后编辑。</p>
+              )}
             </>
           ) : null}
 
-          {selectedTextElement ? (
-            <TextStyleFields element={selectedTextElement} onChange={updateSelectedTextStyle} />
+          {propertyTab === 'comments' && activeSlide ? (
+            <SlideCommentsPanel
+              key={activeSlide.id}
+              comments={activeSlide.comments ?? []}
+              onAdd={createActiveSlideComment}
+              onDelete={removeActiveSlideComment}
+              onResolve={resolveActiveSlideComment}
+            />
           ) : null}
-
-          {selectedElement?.type === 'shape' ? (
-            <ShapeStyleFields element={selectedElement} onChange={updateSelectedShapeStyle} />
-          ) : null}
-
-          {selectedElement ? (
-            <ImageReplaceField onReplace={replaceSelectedWithUploadedImage} />
-          ) : null}
-
-          {selectedElement?.type === 'image' ? (
-            <ImageFields element={selectedElement} onChange={updateSelectedImage} />
-          ) : (
-            !selectedElement && <p className="status">选择画布元素后编辑。</p>
-          )}
         </aside>
       </div>
     </div>
   );
+}
+
+function SlideNotesPanel({
+  notes,
+  onBeginEdit,
+  onChange
+}: {
+  notes: string;
+  onBeginEdit: () => void;
+  onChange: (notes: string) => void;
+}) {
+  return (
+    <section className="editor-notes-panel" aria-labelledby="slide-notes-heading">
+      <div className="editor-panel-heading">
+        <h2 id="slide-notes-heading">演讲者备注</h2>
+        <span>{notes.length} 字</span>
+      </div>
+      <textarea
+        aria-label="演讲者备注"
+        data-testid="slide-notes-input"
+        onChange={(event) => onChange(event.target.value)}
+        onFocus={onBeginEdit}
+        placeholder="添加仅演讲者可见的备注"
+        spellCheck={false}
+        value={notes}
+      />
+    </section>
+  );
+}
+
+function SlideCommentsPanel({
+  comments,
+  onAdd,
+  onDelete,
+  onResolve
+}: {
+  comments: SlideComment[];
+  onAdd: (text: string) => boolean;
+  onDelete: (commentId: string) => void;
+  onResolve: (commentId: string, resolved: boolean) => void;
+}) {
+  const [draft, setDraft] = useState('');
+  const [showResolved, setShowResolved] = useState(false);
+  const visibleComments = comments.filter((comment) => showResolved || !comment.resolvedAt);
+  const unresolvedCount = comments.filter((comment) => !comment.resolvedAt).length;
+
+  function submitComment() {
+    if (onAdd(draft)) {
+      setDraft('');
+    }
+  }
+
+  return (
+    <section className="editor-comments-panel" aria-labelledby="slide-comments-heading">
+      <div className="editor-panel-heading">
+        <h2 id="slide-comments-heading">页面批注</h2>
+        <span>{unresolvedCount} 条未解决</span>
+      </div>
+
+      <div className="comment-composer">
+        <textarea
+          aria-label="新批注"
+          data-testid="comment-draft"
+          maxLength={2000}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="输入批注"
+          value={draft}
+        />
+        <div className="comment-composer-actions">
+          <span>{draft.trim().length}/2000</span>
+          <button
+            className="button primary"
+            data-testid="add-comment"
+            disabled={!draft.trim()}
+            onClick={submitComment}
+            type="button"
+          >
+            添加批注
+          </button>
+        </div>
+      </div>
+
+      <div className="comment-filter" role="group" aria-label="批注筛选">
+        <button
+          className={!showResolved ? 'active' : ''}
+          onClick={() => setShowResolved(false)}
+          type="button"
+        >
+          未解决 {unresolvedCount}
+        </button>
+        <button
+          className={showResolved ? 'active' : ''}
+          onClick={() => setShowResolved(true)}
+          type="button"
+        >
+          全部 {comments.length}
+        </button>
+      </div>
+
+      <div className="comment-list" data-testid="comment-list">
+        {visibleComments.map((comment) => (
+          <article
+            className={`comment-item${comment.resolvedAt ? ' resolved' : ''}`}
+            data-testid="slide-comment"
+            key={comment.id}
+          >
+            <header>
+              <span className="comment-avatar" aria-hidden="true">
+                {comment.authorName.trim().slice(0, 1).toUpperCase()}
+              </span>
+              <div>
+                <strong>{comment.authorName}</strong>
+                <time dateTime={comment.createdAt}>{formatCommentTime(comment.createdAt)}</time>
+              </div>
+              <button
+                aria-label="删除批注"
+                className="comment-delete"
+                onClick={() => onDelete(comment.id)}
+                title="删除批注"
+                type="button"
+              >
+                ×
+              </button>
+            </header>
+            <p>{comment.text}</p>
+            <button
+              className="comment-resolve"
+              onClick={() => onResolve(comment.id, !comment.resolvedAt)}
+              type="button"
+            >
+              {comment.resolvedAt ? '恢复批注' : '标记为已解决'}
+            </button>
+          </article>
+        ))}
+        {visibleComments.length === 0 ? (
+          <p className="comment-empty">{showResolved ? '暂无批注' : '没有未解决的批注'}</p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function formatCommentTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date);
 }
 
 async function waitForExport(jobId: string) {
@@ -732,6 +1227,25 @@ async function waitForExport(jobId: string) {
   return null;
 }
 
+async function waitForSlideJob(jobId: string) {
+  for (let attempt = 0; attempt < 240; attempt += 1) {
+    const response = await fetch(`/api/jobs/${jobId}`);
+    const payload = await response.json();
+
+    if (payload.job?.status === 'SUCCEEDED') {
+      return payload.job.output as { deckId: string; slideId: string; revision: number };
+    }
+    if (payload.job?.status === 'FAILED') {
+      const code = payload.job.error?.code ?? payload.job.errorCode;
+      const message = payload.job.error?.message ?? payload.job.errorMessage;
+      throw new Error(code === 'REVISION_CONFLICT' ? 'REVISION_CONFLICT' : message ?? '单页生成失败');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+
+  throw new Error('单页生成超时');
+}
+
 async function downloadExport(url: string, fileName: string) {
   const response = await fetch(url);
   const blob = await response.blob();
@@ -746,7 +1260,25 @@ async function downloadExport(url: string, fileName: string) {
   URL.revokeObjectURL(objectUrl);
 }
 
-function readFileAsDataUrl(file: File) {
+const templateArtworkDataUriCache = new Map<string, string>();
+
+async function loadTemplateArtworkDataUri(path: string) {
+  const cached = templateArtworkDataUriCache.get(path);
+  if (cached) {
+    return cached;
+  }
+
+  const response = await fetch(path);
+  if (!response.ok) {
+    throw new Error('模板插画加载失败');
+  }
+
+  const dataUri = await readFileAsDataUrl(await response.blob());
+  templateArtworkDataUriCache.set(path, dataUri);
+  return dataUri;
+}
+
+function readFileAsDataUrl(file: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
 
@@ -785,11 +1317,15 @@ function clearFailedDraftBestEffort(userId: string, deckId: string) {
 
 
 function SlideThumbnail({ slide, isActive, onClick }: { slide: Slide; isActive: boolean; onClick: () => void }) {
-  const sw = 266.66, sh = 150;
-  const scaleX = (x: number) => (x / 13.333) * sw;
-  const scaleY = (y: number) => (y / 7.5) * sh;
-  const scaleW = (w: number) => (w / 13.333) * sw;
-  const scaleH = (h: number) => (h / 7.5) * sh;
+  const sw = 320;
+  const sh = (sw * SLIDE_HEIGHT_IN) / SLIDE_WIDTH_IN;
+  const unresolvedComments = slide.comments?.filter((comment) => !comment.resolvedAt).length ?? 0;
+  const scaleX = (x: number) => (x / SLIDE_WIDTH_IN) * sw;
+  const scaleY = (y: number) => (y / SLIDE_HEIGHT_IN) * sh;
+  const scaleW = (w: number) => (w / SLIDE_WIDTH_IN) * sw;
+  const scaleH = (h: number) => (h / SLIDE_HEIGHT_IN) * sh;
+  const textScale = sw / (SLIDE_WIDTH_IN * PX_PER_INCH);
+  const elements = [...slide.elements].sort((left, right) => left.zIndex - right.zIndex);
 
   return (
     <button
@@ -798,7 +1334,8 @@ function SlideThumbnail({ slide, isActive, onClick }: { slide: Slide; isActive: 
       type="button"
       onClick={onClick}
       style={{
-        display: "block",
+        display: "flex",
+        flexDirection: "column",
         width: "100%",
         padding: 0,
         border: isActive ? "2px solid #2563eb" : "2px solid #e5e7eb",
@@ -810,71 +1347,133 @@ function SlideThumbnail({ slide, isActive, onClick }: { slide: Slide; isActive: 
         marginBottom: 8
       }}
     >
-      <svg
-        viewBox={"0 0 " + sw + " " + sh}
-        width="100%"
-        style={{ display: "block" }}
-        preserveAspectRatio="xMidYMid meet"
-      >
+      {unresolvedComments > 0 ? (
+        <span className="slide-comment-count" aria-label={`${unresolvedComments} 条未解决批注`}>
+          {unresolvedComments}
+        </span>
+      ) : null}
+      <div className="slide-thumb-viewport">
+        <svg
+          viewBox={"0 0 " + sw + " " + sh}
+          width="100%"
+          height="100%"
+          aria-hidden="true"
+          className="slide-thumb-canvas"
+          style={{ display: "block" }}
+          preserveAspectRatio="xMidYMid meet"
+        >
         <rect width={sw} height={sh} fill={slide.background.type === "solid" ? slide.background.color : "#f9fafb"} />
-        {slide.elements.map((el) => {
+        {elements.map((el) => {
+          const x = scaleX(el.x);
+          const y = scaleY(el.y);
+          const width = scaleW(el.w);
+          const height = scaleH(el.h);
+          const centerX = x + width / 2;
+          const centerY = y + height / 2;
+          const transform = el.rotation ? `rotate(${el.rotation} ${centerX} ${centerY})` : undefined;
+
           if (el.type === "text") {
-            const fontSize = Math.max(2, el.fontSize * 0.115);
-            const textColor = el.color;
-            const lines = Math.max(1, Math.round(el.h / (el.fontSize * 1.4)));
-            const lineH = Math.max(1.5, scaleH(el.h) / lines);
-            const bars = [];
-            for (let i = 0; i < lines; i++) {
-              const barW = i === 0 ? scaleW(el.w) : scaleW(el.w) * (0.6 + Math.random() * 0.35);
-              bars.push(
-                <rect
-                  key={i}
-                  x={scaleX(el.x)}
-                  y={scaleY(el.y) + i * lineH + 0.5}
-                  width={Math.max(1, barW)}
-                  height={Math.max(1, lineH * 0.55)}
-                  rx={1}
-                  fill={textColor}
-                  opacity={el.opacity ?? 1}
-                />
-              );
-            }
-            return <g key={el.id}>{bars}</g>;
+            const fontSize = Math.max(2.2, el.fontSize * textScale);
+            const lineHeight = Math.max(fontSize * (el.lineHeight ?? 1.2), fontSize + 0.5);
+            const maxLines = Math.max(1, Math.floor(height / lineHeight));
+            const lines = getThumbnailTextLines(formatTextElementContent(el), width, fontSize, maxLines);
+            const textAnchor = el.align === "center" ? "middle" : el.align === "right" ? "end" : "start";
+            const textX = el.align === "center" ? centerX : el.align === "right" ? x + width : x;
+
+            return (
+              <text
+                key={el.id}
+                fill={el.color}
+                fontFamily={el.fontFamily ?? 'Arial, sans-serif'}
+                fontSize={fontSize}
+                fontStyle={el.italic ? "italic" : "normal"}
+                fontWeight={el.bold ? 700 : 400}
+                opacity={el.opacity ?? 1}
+                textAnchor={textAnchor}
+                transform={transform}
+              >
+                {lines.map((line, index) => (
+                  <tspan key={index} x={textX} y={y + fontSize + index * lineHeight}>
+                    {line}
+                  </tspan>
+                ))}
+              </text>
+            );
           }
           if (el.type === "shape") {
             const shapeFill = el.fill ?? "transparent";
             const shapeStroke = el.stroke ?? "none";
-            const rx = el.shape === "roundRect" ? 3 : el.shape === "ellipse" ? undefined : 0;
+            const strokeWidth = Math.max(0.35, scaleW(el.strokeWidth ?? 0));
+            const rx = el.shape === "roundRect" ? Math.min(width, height, Math.max(2, scaleW(el.radius ?? 0.12))) : 0;
+            if (el.shape === "line") {
+              return (
+                <line
+                  key={el.id}
+                  x1={x}
+                  x2={x + width}
+                  y1={y + height / 2}
+                  y2={y + height / 2}
+                  stroke={el.stroke ?? el.fill ?? "#64748b"}
+                  strokeWidth={Math.max(strokeWidth, height)}
+                  opacity={el.opacity ?? 1}
+                  transform={transform}
+                />
+              );
+            }
             return el.shape === "ellipse" ? (
               <ellipse
                 key={el.id}
-                cx={scaleX(el.x) + scaleW(el.w) / 2}
-                cy={scaleY(el.y) + scaleH(el.h) / 2}
-                rx={scaleW(el.w) / 2}
-                ry={scaleH(el.h) / 2}
+                cx={centerX}
+                cy={centerY}
+                rx={width / 2}
+                ry={height / 2}
                 fill={shapeFill}
                 stroke={shapeStroke}
-                strokeWidth={Math.max(0.5, (el.strokeWidth ?? 0) * 0.115)}
+                strokeWidth={strokeWidth}
                 opacity={el.opacity ?? 1}
+                transform={transform}
               />
             ) : (
               <rect
                 key={el.id}
-                x={scaleX(el.x)}
-                y={scaleY(el.y)}
-                width={scaleW(el.w)}
-                height={scaleH(el.h)}
+                x={x}
+                y={y}
+                width={width}
+                height={height}
                 rx={rx}
                 fill={shapeFill}
                 stroke={shapeStroke}
-                strokeWidth={Math.max(0.5, (el.strokeWidth ?? 0) * 0.115)}
+                strokeWidth={strokeWidth}
                 opacity={el.opacity ?? 1}
+                transform={transform}
               />
             );
           }
-          return null;
+          const clipId = `slide-thumb-${slide.id}-${el.id}`;
+          return (
+            <g key={el.id} opacity={el.opacity ?? 1} transform={transform}>
+              <defs>
+                <clipPath id={clipId}>
+                  <rect x={x} y={y} width={width} height={height} />
+                </clipPath>
+              </defs>
+              <rect x={x} y={y} width={width} height={height} fill="#e2e8f0" />
+              {el.src.startsWith('data:') ? (
+                <image
+                  clipPath={`url(#${clipId})`}
+                  height={height}
+                  href={el.src}
+                  preserveAspectRatio={el.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}
+                  width={width}
+                  x={x}
+                  y={y}
+                />
+              ) : null}
+            </g>
+          );
         })}
-      </svg>
+        </svg>
+      </div>
       <div style={{
         fontSize: 11,
         color: isActive ? "#2563eb" : "#6b7280",
@@ -890,19 +1489,40 @@ function SlideThumbnail({ slide, isActive, onClick }: { slide: Slide; isActive: 
   );
 }
 
+function getThumbnailTextLines(text: string, width: number, fontSize: number, maxLines: number) {
+  const maxCharacters = Math.max(1, Math.floor(width / Math.max(fontSize * 0.92, 1)));
+  const sourceLines = text.replace(/\r/g, '').split('\n').filter(Boolean);
+  const lines: string[] = [];
+
+  for (const sourceLine of sourceLines) {
+    for (let offset = 0; offset < sourceLine.length; offset += maxCharacters) {
+      if (lines.length === maxLines) {
+        return lines;
+      }
+      lines.push(sourceLine.slice(offset, offset + maxCharacters));
+    }
+  }
+
+  return lines.slice(0, maxLines);
+}
+
 function SlidePreview({
   slide,
+  editingElementId,
   selectedElementId,
   onBeginTransform,
   onBeginTextEdit,
+  onFinishTextEdit,
   onTransform,
   onTextChange,
   onSelect
 }: {
   slide: Slide;
+  editingElementId: string | null;
   selectedElementId: string | null;
   onBeginTransform: () => void;
-  onBeginTextEdit: () => void;
+  onBeginTextEdit: (elementId: string) => void;
+  onFinishTextEdit: () => void;
   onTransform: (
     slideId: string,
     elementId: string,
@@ -923,10 +1543,12 @@ function SlidePreview({
       {slide.elements.map((element) => (
         <ElementPreview
           element={element}
+          isEditing={element.id === editingElementId}
           isSelected={element.id === selectedElementId}
           key={element.id}
           onBeginTransform={onBeginTransform}
           onBeginTextEdit={onBeginTextEdit}
+          onFinishTextEdit={onFinishTextEdit}
           onSelect={onSelect}
           onTextChange={(elementId, text) => onTextChange(slide.id, elementId, text)}
           onTransform={(elementId, patch) => onTransform(slide.id, elementId, patch)}
@@ -938,17 +1560,21 @@ function SlidePreview({
 
 function ElementPreview({
   element,
+  isEditing,
   isSelected,
   onBeginTransform,
   onBeginTextEdit,
+  onFinishTextEdit,
   onTransform,
   onTextChange,
   onSelect
 }: {
   element: DeckElement;
+  isEditing: boolean;
   isSelected: boolean;
   onBeginTransform: () => void;
-  onBeginTextEdit: () => void;
+  onBeginTextEdit: (elementId: string) => void;
+  onFinishTextEdit: () => void;
   onTransform: (elementId: string, patch: Parameters<typeof updateElementFrame>[3]) => void;
   onTextChange: (elementId: string, text: string) => void;
   onSelect: (elementId: string) => void;
@@ -965,8 +1591,24 @@ function ElementPreview({
   const commonProps = {
     className: 'slide-element',
     onClick: () => onSelect(element.id),
+    onDoubleClick: (event: React.MouseEvent<HTMLDivElement>) => {
+      if (element.type !== 'text') {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect(element.id);
+      onBeginTextEdit(element.id);
+    },
     onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
-      if (event.key === 'Enter' || event.key === ' ') {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        onSelect(element.id);
+        if (element.type === 'text') {
+          onBeginTextEdit(element.id);
+        }
+      } else if (event.key === ' ') {
         event.preventDefault();
         onSelect(element.id);
       }
@@ -992,12 +1634,14 @@ function ElementPreview({
     const textStyle = {
       color: element.color,
       fontSize: `${element.fontSize}px`,
-      fontFamily: element.fontFamily,
+      fontFamily: element.fontFamily
+        ? element.fontFamily + ', "Noto Sans SC", "Noto Sans CJK SC", sans-serif'
+        : '"Noto Sans SC", "Noto Sans CJK SC", sans-serif',
       fontWeight: element.bold ? 700 : 400,
       fontStyle: element.italic ? 'italic' : 'normal',
       lineHeight: element.lineHeight,
       textAlign: element.align ?? 'left'
-    };
+    } as CSSProperties;
 
     return (
       <div
@@ -1022,15 +1666,15 @@ function ElementPreview({
             role="presentation"
           />
         ) : null}
-        {isSelected ? (
+        {isEditing ? (
           <InlineTextEditor
             element={element}
-            onBeginTextEdit={onBeginTextEdit}
             onChange={(text) => onTextChange(element.id, text)}
+            onFinish={onFinishTextEdit}
             textStyle={textStyle}
           />
         ) : (
-          element.text
+          formatTextElementContent(element)
         )}
         {resizeHandle}
       </div>
@@ -1095,17 +1739,16 @@ function ElementPreview({
 
 function InlineTextEditor({
   element,
-  onBeginTextEdit,
   onChange,
+  onFinish,
   textStyle
 }: {
   element: TextElement;
-  onBeginTextEdit: () => void;
   onChange: (text: string) => void;
+  onFinish: () => void;
   textStyle: CSSProperties;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const hasStartedEditingRef = useRef(false);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -1124,16 +1767,9 @@ function InlineTextEditor({
       aria-label="直接编辑文本"
       className="inline-text-editor"
       data-testid="inline-text-editor"
+      onBlur={onFinish}
       onChange={(event) => onChange(event.target.value)}
       onClick={(event) => event.stopPropagation()}
-      onFocus={() => {
-        if (hasStartedEditingRef.current) {
-          return;
-        }
-
-        hasStartedEditingRef.current = true;
-        onBeginTextEdit();
-      }}
       onKeyDown={(event) => {
         event.stopPropagation();
 
@@ -1291,6 +1927,14 @@ function TextStyleFields({
             type="checkbox"
           />{' '}
           斜体
+        </label>
+        <label>
+          <input
+            checked={Boolean(element.bullet)}
+            onChange={(event) => onChange({ bullet: event.target.checked })}
+            type="checkbox"
+          />{' '}
+          项目符号
         </label>
       </div>
       <div className="field">

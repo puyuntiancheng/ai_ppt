@@ -3,8 +3,10 @@ import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import * as projectsRoute from '@/app/api/projects/route';
 import * as projectRoute from '@/app/api/projects/[id]/route';
+import * as projectOutlineRoute from '@/app/api/projects/[id]/outline/route';
 import * as outlineRoute from '@/app/api/ai/outline/route';
 import * as deckJobRoute from '@/app/api/ai/deck/route';
+import * as slideJobRoute from '@/app/api/ai/slide/route';
 import * as jobRoute from '@/app/api/jobs/[id]/route';
 import * as deckRoute from '@/app/api/decks/[id]/route';
 import * as uploadRoute from '@/app/api/assets/upload/route';
@@ -592,6 +594,96 @@ describe('API flow route handlers', () => {
 
     expect(outlineResponse.status).toBe(409);
     expect(outlineBody.error.code).toBe('DOCUMENT_NOT_PARSED');
+  });
+
+  it('persists a structured outline and regenerates exactly one slide', async () => {
+    const createResponse = await projectsRoute.POST(
+      jsonRequest('/api/projects', {
+        title: 'Quark P0 flow',
+        templateId: 'product-proposal'
+      })
+    );
+    const created = await readJson(createResponse);
+    const projectId = created.project.id as string;
+    const outlineResponse = await outlineRoute.POST(
+      jsonRequest('/api/ai/outline', {
+        projectId,
+        topic: 'P0 workflow',
+        pageCount: 4,
+        language: 'zh-CN',
+        assetIds: []
+      })
+    );
+    const outlineJob = await readJson(
+      await jobRoute.GET(
+        new Request('http://localhost/api/jobs', { headers: userHeaders }),
+        { params: { id: (await readJson(outlineResponse)).jobId } }
+      )
+    );
+    const outline = outlineJob.job.output.outline;
+    const saveOutlineResponse = await projectOutlineRoute.PUT(
+      jsonRequest(`/api/projects/${projectId}/outline`, {
+        outline,
+        templateId: 'product-proposal'
+      }),
+      { params: { id: projectId } }
+    );
+
+    expect(saveOutlineResponse.status).toBe(200);
+    const deckJobResponse = await deckJobRoute.POST(
+      jsonRequest('/api/ai/deck', {
+        projectId,
+        templateId: 'product-proposal',
+        outline
+      })
+    );
+    const deckJob = await readJson(
+      await jobRoute.GET(
+        new Request('http://localhost/api/jobs', { headers: userHeaders }),
+        { params: { id: (await readJson(deckJobResponse)).jobId } }
+      )
+    );
+    const deckId = deckJob.job.output.deckId as string;
+    const before = await readJson(
+      await deckRoute.GET(
+        new Request('http://localhost/api/decks', { headers: userHeaders }),
+        { params: { id: deckId } }
+      )
+    );
+    const targetSlide = before.deck.slides[1];
+    const slideJobResponse = await slideJobRoute.POST(
+      jsonRequest('/api/ai/slide', {
+        deckId,
+        slideId: targetSlide.id,
+        baseRevision: before.deck.revision,
+        operation: 'relayout',
+        targetLayout: 'summary'
+      })
+    );
+    const slideJob = await readJson(
+      await jobRoute.GET(
+        new Request('http://localhost/api/jobs', { headers: userHeaders }),
+        { params: { id: (await readJson(slideJobResponse)).jobId } }
+      )
+    );
+    const after = await readJson(
+      await deckRoute.GET(
+        new Request('http://localhost/api/decks', { headers: userHeaders }),
+        { params: { id: deckId } }
+      )
+    );
+    const project = await readJson(
+      await projectRoute.GET(
+        new Request('http://localhost/api/projects', { headers: userHeaders }),
+        { params: { id: projectId } }
+      )
+    );
+
+    expect(slideJob.job.status).toBe('SUCCEEDED');
+    expect(after.deck.revision).toBe(before.deck.revision + 1);
+    expect(after.deck.slides[1].layout).toBe('summary');
+    expect(after.deck.slides[0]).toEqual(before.deck.slides[0]);
+    expect(project.project).toMatchObject({ templateId: 'product-proposal', outline });
   });
 });
 

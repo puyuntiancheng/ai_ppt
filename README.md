@@ -20,7 +20,7 @@ Copy `.env.example` to `.env` and fill the values. Local Docker defaults use:
 
 ```text
 DATABASE_URL=postgresql://ppt:ppt@localhost:55432/ppt_pro
-REDIS_URL=redis://localhost:56379
+REDIS_URL=redis://localhost:46379
 NEXTAUTH_URL=http://localhost:3000
 INTERNAL_APP_URL=http://localhost:3000
 RUNTIME_STORE=prisma

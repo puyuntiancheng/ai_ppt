@@ -2,6 +2,7 @@
   "id": "product-proposal",
   "name": "产品方案",
   "category": "product",
+  "artwork": { "path": "/template-assets/product-proposal.png", "alt": "产品设计与原型插画" },
   "theme": {
     "id": "product-proposal",
     "name": "产品方案",
@@ -16,10 +17,12 @@
     "cover": {
       "background": { "type": "solid", "color": "#f8fafc" },
       "slots": [
-        { "role": "decoration", "x": 0.7, "y": 5.65, "w": 8, "h": 1.25, "decoration": { "shape": "roundRect", "fill": "#0891b2", "radius": 0.15, "opacity": 0.1 } },
+        { "role": "decoration", "x": 0.8, "y": 1.65, "w": 0.9, "h": 0.08, "decoration": { "shape": "roundRect", "fill": "#0891b2", "radius": 0.04 } },
+        { "role": "decoration", "x": 6.85, "y": 0.6, "w": 0.12, "h": 6.15, "decoration": { "shape": "rect", "fill": "#a5f3fc" } },
         { "role": "decoration", "x": 0, "y": 7.35, "w": 13.333, "h": 0.15, "decoration": { "shape": "rect", "fill": "#0891b2" } },
-        { "role": "title", "x": 0.9, "y": 2.2, "w": 10.5, "h": 1.2, "fontSize": 36, "align": "left" },
-        { "role": "subtitle", "x": 0.95, "y": 3.55, "w": 8, "h": 0.55, "fontSize": 17, "align": "left" }
+        { "role": "title", "x": 0.8, "y": 2.08, "w": 5.45, "h": 1.5, "fontSize": 36, "align": "left" },
+        { "role": "subtitle", "x": 0.85, "y": 3.75, "w": 5.3, "h": 0.7, "fontSize": 17, "align": "left" },
+        { "role": "image", "x": 6.97, "y": 0.6, "w": 5.85, "h": 6.15, "useArtwork": true }
       ]
     },
     "section": {
@@ -27,7 +30,7 @@
       "slots": [
         { "role": "decoration", "x": 2.5, "y": 2.65, "w": 8.333, "h": 0.018, "decoration": { "shape": "rect", "fill": "#ffffff", "opacity": 0.35 } },
         { "role": "decoration", "x": 2.5, "y": 4.2, "w": 8.333, "h": 0.018, "decoration": { "shape": "rect", "fill": "#ffffff", "opacity": 0.35 } },
-        { "role": "title", "x": 1.2, "y": 2.85, "w": 10.933, "h": 1.1, "fontSize": 34, "align": "center" }
+        { "role": "title", "x": 1.2, "y": 2.85, "w": 10.933, "h": 1.1, "fontSize": 34, "align": "center", "color": "#ffffff" }
       ]
     },
     "title-body": {
@@ -56,7 +59,7 @@
         { "role": "decoration", "x": 0, "y": 0, "w": 13.333, "h": 0.05, "decoration": { "shape": "rect", "fill": "#0891b2" } },
         { "role": "title", "x": 0.8, "y": 0.5, "w": 11.5, "h": 0.65, "fontSize": 28, "align": "left" },
         { "role": "subtitle", "x": 0.8, "y": 1.1, "w": 8, "h": 0.4, "fontSize": 15, "align": "left" },
-        { "role": "image", "x": 0.8, "y": 1.65, "w": 5.8, "h": 5.2 },
+        { "role": "image", "x": 0.8, "y": 1.65, "w": 5.8, "h": 5.2, "useArtwork": true },
         { "role": "body", "x": 7, "y": 1.75, "w": 5.2, "h": 5.1, "fontSize": 17, "align": "left" }
       ]
     },

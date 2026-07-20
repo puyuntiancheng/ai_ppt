@@ -106,6 +106,15 @@ export const elementSchema = z.discriminatedUnion('type', [
   shapeElementSchema
 ]);
 
+export const slideCommentSchema = z.object({
+  id: z.string().min(1),
+  authorId: z.string().min(1).optional(),
+  authorName: z.string().min(1),
+  text: z.string().min(1).max(2000),
+  createdAt: z.string().datetime(),
+  resolvedAt: z.string().datetime().optional()
+});
+
 export const slideSchema = z.object({
   id: z.string().min(1),
   index: z.number().int().min(0),
@@ -113,7 +122,8 @@ export const slideSchema = z.object({
   layout: slideLayoutSchema,
   background: backgroundSchema,
   elements: z.array(elementSchema),
-  notes: z.string().optional()
+  notes: z.string().optional(),
+  comments: z.array(slideCommentSchema).optional()
 });
 
 export const deckSchema = z.object({
@@ -138,5 +148,6 @@ export type TextElement = z.infer<typeof textElementSchema>;
 export type ImageElement = z.infer<typeof imageElementSchema>;
 export type ShapeElement = z.infer<typeof shapeElementSchema>;
 export type DeckElement = z.infer<typeof elementSchema>;
+export type SlideComment = z.infer<typeof slideCommentSchema>;
 export type Slide = z.infer<typeof slideSchema>;
 export type Deck = z.infer<typeof deckSchema>;

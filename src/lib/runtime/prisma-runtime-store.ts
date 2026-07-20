@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { createAIProviderFromEnv } from '@/lib/ai/factory';
 import { deckSchema, type Deck } from '@/lib/deck/schema';
+import { pageSpecListSchema, type Outline, type PageSpec } from '@/lib/ai/schemas';
 import { createId } from '@/lib/deck/utils';
 import { prisma } from '@/lib/db/prisma';
 import {
@@ -26,18 +27,21 @@ import { parseRedisUrl } from '@/lib/queue/redis';
 import { exportPdfProcessor } from '@/worker/processors/export-pdf';
 import { exportPptxProcessor } from '@/worker/processors/export-pptx';
 import { generateDeckProcessor } from '@/worker/processors/generate-deck';
+import { generateSlideProcessor } from '@/worker/processors/generate-slide';
 import { generateOutlineProcessor } from '@/worker/processors/generate-outline';
+import { slideToPageSpec } from '@/lib/ai/page-spec';
 import { importPptxProcessor } from '@/worker/processors/import-pptx';
 import { parseDocumentProcessor } from '@/worker/processors/parse-document';
 import { buildObjectKey } from '@/lib/storage/object-storage';
 import { createS3ObjectStorageFromEnv } from '@/lib/storage/s3';
-import { getTemplateById } from '@/lib/templates';
+import { findTemplateByDeckTheme, getTemplateById } from '@/lib/templates';
 import {
   deckJobInputSchema,
   exportPdfJobInputSchema,
   exportPptxJobInputSchema,
   importPptxJobInputSchema,
   outlineJobInputSchema,
+  slideJobInputSchema,
   DocumentNotParsedError,
   RevisionConflictError
 } from './memory-store';
@@ -81,6 +85,24 @@ export class PrismaRuntimeStore {
       throw new Error('NOT_FOUND');
     }
 
+    return project;
+  }
+
+  async updateProjectOutline(
+    projectId: string,
+    userId: string,
+    outline: Outline,
+    templateId: string
+  ) {
+    const project = await this.projectDeckRepository.updateProjectOutline(
+      projectId,
+      userId,
+      outline,
+      templateId
+    );
+    if (!project) {
+      throw new Error('NOT_FOUND');
+    }
     return project;
   }
 
@@ -153,7 +175,7 @@ export class PrismaRuntimeStore {
   private async runOutlineJob(
     jobId: string,
     userId: string,
-    project: { id: string; currentDeckId: string | null },
+    project: { id: string; currentDeckId: string | null; templateId: string },
     payload: z.infer<typeof outlineJobInputSchema>,
     documentContext?: string
   ) {
@@ -170,6 +192,12 @@ export class PrismaRuntimeStore {
         language: payload.language,
         documentContext
       });
+      await this.projectDeckRepository.updateProjectOutline(
+        project.id,
+        userId,
+        outline,
+        project.templateId
+      );
       return this.jobStatusRepository.markSucceeded(jobId, { outline });
     } catch (error) {
       await this.markJobFailed(jobId, 'AI_PROVIDER_ERROR', error);
@@ -207,6 +235,139 @@ export class PrismaRuntimeStore {
     }
 
     return this.runDeckJob(job.id, project, input.payload);
+  }
+
+  async createSlideJob(input: {
+    userId: string;
+    idempotencyKey?: string;
+    payload: z.infer<typeof slideJobInputSchema>;
+  }) {
+    const existing = await this.findExistingJob(input.userId, input.idempotencyKey);
+    if (existing) {
+      return existing;
+    }
+
+    const row = await prisma.deck.findFirst({
+      where: { id: input.payload.deckId, project: { userId: input.userId } },
+      select: { id: true, projectId: true }
+    });
+    if (!row) {
+      throw new Error('NOT_FOUND');
+    }
+
+    await this.assertUserActiveJobLimit(input.userId, 'GENERATE_SLIDE');
+    const job = await this.createJob({
+      userId: input.userId,
+      projectId: row.projectId,
+      type: 'GENERATE_SLIDE',
+      inputJson: input.payload,
+      idempotencyKey: input.idempotencyKey
+    });
+
+    if (this.shouldQueueJobs()) {
+      await this.enqueueJob(job);
+      return job;
+    }
+
+    return this.runSlideJob(job.id, input.userId, input.payload);
+  }
+
+  private async runSlideJob(
+    jobId: string,
+    userId: string,
+    payload: z.infer<typeof slideJobInputSchema>
+  ) {
+    try {
+      if (!(await this.markJobRunningForWork(jobId))) {
+        return this.requireJob(jobId);
+      }
+      const row = await prisma.deck.findFirst({
+        where: { id: payload.deckId, project: { userId } },
+        include: { project: true }
+      });
+      if (!row) {
+        throw new Error('NOT_FOUND');
+      }
+      if (row.revision !== payload.baseRevision) {
+        throw new RevisionConflictError(row.revision);
+      }
+
+      const deck = deckSchema.parse({
+        ...(row.deckJson as Record<string, unknown>),
+        id: row.id,
+        projectId: row.projectId,
+        revision: row.revision,
+        updatedAt: row.updatedAt.toISOString()
+      });
+      const slideIndex = deck.slides.findIndex((slide) => slide.id === payload.slideId);
+      if (slideIndex < 0) {
+        throw new Error('NOT_FOUND');
+      }
+      const pageSpecs = row.pageSpecsJson
+        ? pageSpecListSchema.parse(row.pageSpecsJson)
+        : deck.slides.map(slideToPageSpec);
+      const result = await generateSlideProcessor({
+        aiProvider: this.aiProvider,
+        projectId: row.projectId,
+        template: findTemplateByDeckTheme(deck.theme.id),
+        currentSlide: deck.slides[slideIndex],
+        currentPageSpec: pageSpecs[slideIndex],
+        operation: payload.operation,
+        instruction: payload.instruction,
+        targetLayout: payload.targetLayout
+      });
+      const now = new Date();
+      const revision = payload.baseRevision + 1;
+      const deckJson = deckSchema.parse({
+        ...deck,
+        revision,
+        updatedAt: now.toISOString(),
+        slides: deck.slides.map((slide, index) =>
+          index === slideIndex ? result.slide : slide
+        )
+      });
+      const nextPageSpecs = pageSpecs.map((spec, index) =>
+        index === slideIndex ? result.pageSpec : spec
+      );
+
+      await prisma.$transaction(async (transaction) => {
+        const latest = await transaction.deck.findUnique({ where: { id: row.id } });
+        if (!latest || latest.revision !== payload.baseRevision) {
+          throw new RevisionConflictError(latest?.revision ?? payload.baseRevision);
+        }
+        await transaction.deck.update({
+          where: { id: row.id },
+          data: {
+            revision,
+            deckJson: deckJson as unknown as Prisma.InputJsonValue,
+            pageSpecsJson: nextPageSpecs as unknown as Prisma.InputJsonValue
+          }
+        });
+        await transaction.deckVersion.create({
+          data: {
+            projectId: row.projectId,
+            reason: `ai_slide_${payload.operation}`,
+            revision,
+            deckJson: deckJson as unknown as Prisma.InputJsonValue,
+            pageSpecsJson: nextPageSpecs as unknown as Prisma.InputJsonValue
+          }
+        });
+      });
+
+      return this.jobStatusRepository.markSucceeded(jobId, {
+        deckId: row.id,
+        slideId: payload.slideId,
+        revision,
+        warnings: result.warnings
+      });
+    } catch (error) {
+      await this.markJobFailed(
+        jobId,
+        error instanceof RevisionConflictError ? 'REVISION_CONFLICT' : 'AI_PROVIDER_ERROR',
+        error
+      );
+      return this.requireJob(jobId);
+    }
   }
 
   async createImportPptxJob(input: {
@@ -294,7 +455,12 @@ export class PrismaRuntimeStore {
         template,
         outline: payload.outline
       });
-      const deck = await this.persistGeneratedDeck(project.id, result.deck);
+      const deck = await this.persistGeneratedDeck(
+        project.id,
+        result.deck,
+        'ai_generate',
+        result.slideContent
+      );
       return this.jobStatusRepository.markSucceeded(jobId, {
         deckId: deck.id,
         warnings: result.warnings
@@ -488,6 +654,11 @@ export class PrismaRuntimeStore {
         result = await this.runDeckJob(job.id, project, payload);
         break;
       }
+      case 'GENERATE_SLIDE': {
+        const payload = slideJobInputSchema.parse(job.inputJson);
+        result = await this.runSlideJob(job.id, job.userId, payload);
+        break;
+      }
       case 'EXPORT_PPTX':
       case 'EXPORT_PDF': {
         const payload =
@@ -676,7 +847,12 @@ export class PrismaRuntimeStore {
     }
   }
 
-  private async persistGeneratedDeck(projectId: string, deck: Deck, reason = 'ai_generate') {
+  private async persistGeneratedDeck(
+    projectId: string,
+    deck: Deck,
+    reason = 'ai_generate',
+    pageSpecs?: PageSpec[]
+  ) {
     const now = new Date().toISOString();
     const deckJson = deckSchema.parse({
       ...deck,
@@ -690,7 +866,10 @@ export class PrismaRuntimeStore {
           id: deckJson.id,
           projectId,
           revision: 1,
-          deckJson: deckJson as unknown as Prisma.InputJsonValue
+          deckJson: deckJson as unknown as Prisma.InputJsonValue,
+          pageSpecsJson: pageSpecs
+            ? (pageSpecListSchema.parse(pageSpecs) as unknown as Prisma.InputJsonValue)
+            : undefined
         }
       });
       await transaction.deckVersion.create({
@@ -698,7 +877,10 @@ export class PrismaRuntimeStore {
           projectId,
           reason,
           revision: 1,
-          deckJson: deckJson as unknown as Prisma.InputJsonValue
+          deckJson: deckJson as unknown as Prisma.InputJsonValue,
+          pageSpecsJson: pageSpecs
+            ? (pageSpecListSchema.parse(pageSpecs) as unknown as Prisma.InputJsonValue)
+            : undefined
         }
       });
       await transaction.project.update({

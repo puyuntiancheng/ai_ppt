@@ -16,7 +16,7 @@ export const outlineSchema = z.object({
   slides: z.array(outlineSlideSchema).min(1)
 });
 
-export const slideContentSchema = z.object({
+export const pageSpecSchema = z.object({
   outlineSlideId: z.string().min(1),
   title: z.string().min(1),
   subtitle: z.string().optional(),
@@ -43,8 +43,19 @@ export const slideContentSchema = z.object({
   layoutHint: slideLayoutSchema
 });
 
-export const slideContentListSchema = z.array(slideContentSchema).min(1);
+export const pageSpecListSchema = z.array(pageSpecSchema).min(1);
+
+export const generationPlanSchema = z.object({
+  templateId: z.string().min(1),
+  outline: outlineSchema,
+  pageSpecs: pageSpecListSchema
+});
+
+export const slideContentSchema = pageSpecSchema;
+export const slideContentListSchema = pageSpecListSchema;
 
 export type Outline = z.infer<typeof outlineSchema>;
 export type OutlineSlide = z.infer<typeof outlineSlideSchema>;
-export type SlideContent = z.infer<typeof slideContentSchema>;
+export type PageSpec = z.infer<typeof pageSpecSchema>;
+export type GenerationPlan = z.infer<typeof generationPlanSchema>;
+export type SlideContent = PageSpec;

@@ -2,6 +2,7 @@
   "id": "business-report",
   "name": "商务汇报",
   "category": "business",
+  "artwork": { "path": "/template-assets/business-report.png", "alt": "商务数据分析插画" },
   "theme": {
     "id": "business-report",
     "name": "商务汇报",
@@ -17,9 +18,11 @@
       "background": { "type": "solid", "color": "#ffffff" },
       "slots": [
         { "role": "decoration", "x": 0, "y": 7.32, "w": 13.333, "h": 0.18, "decoration": { "shape": "rect", "fill": "#2563eb" } },
-        { "role": "decoration", "x": 0.8, "y": 0.55, "w": 5, "h": 0.025, "decoration": { "shape": "rect", "fill": "#2563eb" } },
-        { "role": "title", "x": 0.8, "y": 2.1, "w": 10.5, "h": 1.2, "fontSize": 36, "align": "left" },
-        { "role": "subtitle", "x": 0.85, "y": 3.45, "w": 8, "h": 0.6, "fontSize": 17, "align": "left" }
+        { "role": "decoration", "x": 0.85, "y": 1.65, "w": 0.82, "h": 0.08, "decoration": { "shape": "roundRect", "fill": "#2563eb", "radius": 0.04 } },
+        { "role": "decoration", "x": 7.15, "y": 0, "w": 0.12, "h": 7.32, "decoration": { "shape": "rect", "fill": "#dbeafe" } },
+        { "role": "title", "x": 0.85, "y": 2.05, "w": 5.65, "h": 1.55, "fontSize": 36, "align": "left" },
+        { "role": "subtitle", "x": 0.9, "y": 3.78, "w": 5.5, "h": 0.72, "fontSize": 17, "align": "left" },
+        { "role": "image", "x": 7.27, "y": 0, "w": 6.063, "h": 7.32, "useArtwork": true }
       ]
     },
     "section": {
@@ -57,7 +60,7 @@
         { "role": "decoration", "x": 0, "y": 0, "w": 13.333, "h": 0.055, "decoration": { "shape": "rect", "fill": "#2563eb" } },
         { "role": "title", "x": 0.7, "y": 0.45, "w": 11.8, "h": 0.65, "fontSize": 28, "align": "left" },
         { "role": "subtitle", "x": 0.7, "y": 1.05, "w": 8, "h": 0.4, "fontSize": 15, "align": "left" },
-        { "role": "image", "x": 0.9, "y": 1.65, "w": 5.5, "h": 5.1 },
+        { "role": "image", "x": 0.9, "y": 1.65, "w": 5.5, "h": 5.1, "useArtwork": true },
         { "role": "body", "x": 6.8, "y": 1.75, "w": 5.5, "h": 5, "fontSize": 17, "align": "left" }
       ]
     },

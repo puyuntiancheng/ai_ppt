@@ -3,6 +3,7 @@ export type JobType =
   | 'IMPORT_PPTX'
   | 'GENERATE_OUTLINE'
   | 'GENERATE_DECK'
+  | 'GENERATE_SLIDE'
   | 'EXPORT_PPTX'
   | 'EXPORT_PDF';
 

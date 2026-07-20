@@ -35,7 +35,7 @@ describe('active job concurrency limits', () => {
 
     expect(limit).toMatchObject({
       code: 'AI_CONCURRENCY_LIMIT',
-      jobTypes: ['GENERATE_OUTLINE', 'GENERATE_DECK'],
+      jobTypes: ['GENERATE_OUTLINE', 'GENERATE_DECK', 'GENERATE_SLIDE'],
       limit: 2
     });
     expect(() => assertActiveJobLimit('GENERATE_DECK', 1)).not.toThrow();

@@ -45,6 +45,14 @@ export const JOB_QUEUE_RULES: Record<JobType, JobQueueRule> = {
     concurrency: 2,
     backoffDelayMs: 2_000
   },
+  GENERATE_SLIDE: {
+    queue: 'ai',
+    queueName: 'ai-ppt-ai',
+    attempts: 2,
+    timeoutMs: 120_000,
+    concurrency: 2,
+    backoffDelayMs: 2_000
+  },
   EXPORT_PPTX: {
     queue: 'export',
     queueName: 'ai-ppt-export',

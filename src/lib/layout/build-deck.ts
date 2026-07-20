@@ -4,8 +4,11 @@
   deckSchema,
   type Deck,
   type DeckElement,
+  type Slide,
   type SlideLayout
 } from "@/lib/deck/schema";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { createId, reindexSlides } from "@/lib/deck/utils";
 import type { SlideContent } from "@/lib/ai/schemas";
 import type { DeckTemplate, LayoutSlot } from "@/lib/templates";
@@ -28,6 +31,19 @@ export type BuildDeckResult = {
   deck: Deck;
   warnings: LayoutWarning[];
 };
+
+export type BuildSlideInput = {
+  projectId: string;
+  template: DeckTemplate;
+  pageSpec: SlideContent;
+};
+
+export type BuildSlideResult = {
+  slide: Slide;
+  warnings: LayoutWarning[];
+};
+
+const artworkDataUriCache = new Map<string, string>();
 
 export function buildDeck(input: BuildDeckInput): BuildDeckResult {
   const now = new Date().toISOString();
@@ -58,11 +74,11 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
         makeTextElement({
           slot: titleSlot,
           text: content.title,
-          color: input.template.theme.titleColor,
+          color: titleSlot.color ?? input.template.theme.titleColor,
           fontFamily: input.template.theme.fontFamily,
           role: "title",
           zIndex: zIndex++,
-          bold: true,
+          bold: titleSlot.bold ?? true,
           maxChars: 40,
           minFontSize: 22
         })
@@ -77,7 +93,7 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
           makeTextElement({
             slot: subtitleSlot,
             text: content.subtitle,
-            color: input.template.theme.bodyColor,
+            color: subtitleSlot.color ?? input.template.theme.bodyColor,
             fontFamily: input.template.theme.fontFamily,
             role: "subtitle",
             zIndex: zIndex++,
@@ -97,13 +113,13 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
       const element = makeTextElement({
         slot,
         text,
-        color: input.template.theme.bodyColor,
+        color: slot.color ?? input.template.theme.bodyColor,
         fontFamily: input.template.theme.fontFamily,
         role: "body",
         zIndex: zIndex++,
         maxChars: 180,
         minFontSize: 14,
-        bullet: true
+        bullet: layout !== "quote"
       });
 
       if (element.text.endsWith("...")) {
@@ -155,8 +171,12 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
       }
     }
 
-    if (content.visualSuggestion?.type === "image") {
-      const imageSlot = findSlot(slots, "image");
+    const imageSlot = findSlot(slots, "image");
+    const shouldRenderImage =
+      Boolean(imageSlot?.useArtwork && input.template.artwork) ||
+      content.visualSuggestion?.type === "image";
+
+    if (shouldRenderImage) {
 
       if (!imageSlot) {
         warnings.push({
@@ -165,12 +185,18 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
           message: `Slide ${slideIndex + 1} requested an image but no image slot exists`
         });
       } else {
+        const artworkSrc = input.template.artwork
+          ? loadArtworkDataUri(input.template.artwork.path)
+          : undefined;
         elements.push({
           id: createId("el"),
           type: "image",
-          assetId: "placeholder-image",
-          src: "placeholder:image",
-          alt: content.visualSuggestion.keywords?.join(" / ") || "图片占位",
+          assetId: artworkSrc ? `template-artwork:${input.template.id}` : "placeholder-image",
+          src: artworkSrc ?? "placeholder:image",
+          alt:
+            content.visualSuggestion?.keywords?.join(" / ") ||
+            input.template.artwork?.alt ||
+            "图片占位",
           fit: "cover",
           x: imageSlot.x,
           y: imageSlot.y,
@@ -214,6 +240,39 @@ export function buildDeck(input: BuildDeckInput): BuildDeckResult {
   });
 
   return { deck, warnings };
+}
+
+export function buildSlide(input: BuildSlideInput): BuildSlideResult {
+  const result = buildDeck({
+    projectId: input.projectId,
+    title: input.pageSpec.title,
+    template: input.template,
+    slides: [input.pageSpec]
+  });
+
+  return {
+    slide: result.deck.slides[0],
+    warnings: result.warnings
+  };
+}
+
+function loadArtworkDataUri(publicPath: string) {
+  const cached = artworkDataUriCache.get(publicPath);
+  if (cached) {
+    return cached;
+  }
+
+  const relativePath = publicPath.replace(/^\/+/, "");
+  const publicDir = path.resolve(process.cwd(), "public");
+  const artworkPath = path.resolve(publicDir, relativePath);
+
+  if (!artworkPath.startsWith(`${publicDir}${path.sep}`)) {
+    throw new Error(`Template artwork path escapes public directory: ${publicPath}`);
+  }
+
+  const dataUri = `data:image/png;base64,${readFileSync(artworkPath).toString("base64")}`;
+  artworkDataUriCache.set(publicPath, dataUri);
+  return dataUri;
 }
 
 function selectLayout(layout: SlideLayout) {
