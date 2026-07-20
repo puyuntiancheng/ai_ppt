@@ -11,3 +11,8 @@ tsconfig.tsbuildinfo
 tmp
 artifacts
 .idea/
+
+# Root-level investigation scripts are temporary; maintained scripts belong in scripts/.
+/*.cjs
+/query_jobs.js
+/query_jobs.mjs
